@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Mirlo releases to MusicBrainz
 // @description  One-click importing of releases from mirlo.space into MusicBrainz
-// @version      2026.10.27.1
+// @version      2026.11.30.1
 // @author       Raman Sinclair
 // @namespace    https://github.com/murdos/musicbrainz-userscripts/
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mirlo_importer.user.js
@@ -700,6 +700,8 @@
      vertical-align: top;
    }
    .mb_searchit {
+     -webkit-user-select: none;
+     user-select: none;
      width: 16px;
      height: 16px;
      margin: 0;

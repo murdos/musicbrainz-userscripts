@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Beatport releases to MusicBrainz
 // @description  One-click importing of releases from beatport.com/release pages into MusicBrainz
-// @version      2026.11.20.3
+// @version      2026.11.30.1
 // @author       VxJasonxV
 // @namespace    https://github.com/murdos/musicbrainz-userscripts/
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/beatport_importer.user.js
@@ -699,6 +699,8 @@
      vertical-align: top;
    }
    .mb_searchit {
+     -webkit-user-select: none;
+     user-select: none;
      width: 16px;
      height: 16px;
      margin: 0;

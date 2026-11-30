@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Mastermix releases to MusicBrainz
 // @description  Import Mastermix releases and show links to matching MusicBrainz releases
-// @version      2026.10.27.1
+// @version      2026.11.30.1
 // @author       Raman Sinclair
 // @namespace    https://github.com/murdos/musicbrainz-userscripts/
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mastermix_importer.user.js
@@ -701,6 +701,8 @@
      vertical-align: top;
    }
    .mb_searchit {
+     -webkit-user-select: none;
+     user-select: none;
      width: 16px;
      height: 16px;
      margin: 0;
