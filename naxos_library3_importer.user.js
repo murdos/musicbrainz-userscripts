@@ -2,7 +2,7 @@
 // @name         Import Naxos Music Library 3 releases to MusicBrainz
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
 // @author       loujine
-// @version      2026.10.27.1
+// @version      2026.11.30.1
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/naxos_library3_importer.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/naxos_library3_importer.user.js
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
@@ -12,7 +12,7 @@
 // @match        https://*.nml3.naxosmusiclibrary.com/catalogue/*
 // @exclude      https://*.nml3.naxosmusiclibrary.com/catalogue/search
 // @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/17f74bff40e00823f552b0f5e47a10478599f81e/lib/mbimport.js
-// @require      lib/mbimportstyle.js
+// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/c9c1bbee4cb7e1d6219ddf28d19fab72608256d2/lib/mbimportstyle.js
 // @grant        none
 // @run-at       document-end
 // ==/UserScript==
