@@ -286,6 +286,9 @@ export class MBLinks {
     user_cache_key: string;
     cache_key: string;
     mb_server = 'https://musicbrainz.org';
+    // Icons are loaded from GitHub because musicbrainz.org serves a bot check page for cross-site image requests.
+    icon_base_url =
+        'https://raw.githubusercontent.com/metabrainz/musicbrainz-server/c5b627dce2304ddfdb1d9b54d5262a7569a389d6/root/static/images/entity';
     type_link_info: Record<string, LinkInfo>;
 
     constructor(user_cache_key: string, version?: string | number, expiration?: string | number | false) {
@@ -307,7 +310,7 @@ export class MBLinks {
                 title: 'See this release group on MusicBrainz',
             },
             place: {
-                img_src: `<img src="${this.mb_server}/static/images/entity/place.svg" height=16 width=16 />`,
+                img_src: `<img src="${this.icon_base_url}/place.svg" height=16 width=16 />`,
             },
         };
 
@@ -507,7 +510,7 @@ export class MBLinks {
      */
     createMusicBrainzLink(mb_url: string, _type: string, options?: { ended?: boolean | undefined }): string {
         let title = `See this ${_type} on MusicBrainz`;
-        let img_url = `${this.mb_server}/static/images/entity/${_type}.svg`;
+        let img_url = `${this.icon_base_url}/${_type}.svg`;
         let img_src = `<img src="${img_url}" height=16 width=16 />`;
         // handle overrides
         const ti = this.type_link_info[_type];
