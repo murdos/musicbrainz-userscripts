@@ -62,10 +62,10 @@ Run all tests:
 pnpm test:discogs
 ```
 
-Fetch fixtures from the Discogs API (needed after adding a release):
+Fetch fixtures from the Discogs API (needed after adding a release). The Discogs API requires authentication, so set a [personal access token](https://www.discogs.com/settings/developers) first:
 
 ```bash
-pnpm test:discogs:update-fixtures
+DISCOGS_TOKEN=your_token pnpm test:discogs:update-fixtures
 ```
 
 Regenerate snapshots after an intentional parser change (no network request):
