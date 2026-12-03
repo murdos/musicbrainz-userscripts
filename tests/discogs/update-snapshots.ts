@@ -9,7 +9,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(DIR, 'fixtures');
 const SNAPSHOTS_DIR = path.join(DIR, 'snapshots');
 
-const parseDiscogsRelease = loadParseDiscogsRelease();
+const { parseDiscogsRelease } = loadParseDiscogsRelease();
 
 fs.mkdirSync(SNAPSHOTS_DIR, { recursive: true });
 

@@ -11,7 +11,7 @@ const DIR = path.dirname(fileURLToPath(import.meta.url));
 const FIXTURES_DIR = path.join(DIR, 'fixtures');
 const SNAPSHOTS_DIR = path.join(DIR, 'snapshots');
 
-const parseDiscogsRelease = loadParseDiscogsRelease();
+const { parseDiscogsRelease } = loadParseDiscogsRelease();
 
 const releases = RELEASES.map(({ url, description }) => ({
     id: path.basename(new URL(url).pathname),
