@@ -79,21 +79,9 @@ $(document).ready(function () {
                     let release = parseDiscogsRelease(data);
                     insertMBSection(release, current_page_key);
                 } catch (e) {
-                    $('div.musicbrainz').remove();
-                    let mbUI = $('<div class="section musicbrainz"><h3>MusicBrainz</h3></div>').hide();
-                    let mbContentBlock = $('<div class="section_content"></div>');
-                    mbUI.append(mbContentBlock);
-                    let mbError = $(
-                        `<p><small>${e}<br /><b>Please <a href="https://github.com/murdos/musicbrainz-userscripts/issues">report</a> this error, along the current page URL.</b></small></p>`,
+                    insertDiscogsErrorSection(
+                        `${e}<br /><b>Please <a href="https://github.com/murdos/musicbrainz-userscripts/issues">report</a> this error, along the current page URL.</b>`,
                     );
-                    mbContentBlock.prepend(mbError);
-                    insertMbUI(mbUI);
-                    mbError.css({
-                        'background-color': '#fbb',
-                        'margin-top': '4px',
-                        'margin-bottom': '4px',
-                    });
-                    mbUI.slideDown();
                     throw e;
                 }
             },
@@ -556,11 +544,30 @@ function MBIDfromUrl(url, discogs_type, mb_type) {
     return mbLinks.resolveMBID(cachekey);
 }
 
+function insertDiscogsErrorSection(html) {
+    const { mbUI, mbContentBlock } = createMBSection();
+    const mbError = $(`<p><small>${html}</small></p>`);
+    mbContentBlock.prepend(mbError);
+    insertMbUI(mbUI);
+    mbError.css({ 'background-color': '#fbb', 'margin-top': '4px', 'margin-bottom': '4px' });
+    mbUI.slideDown();
+}
+
+// Empty MusicBrainz section, replacing any existing one
+function createMBSection() {
+    $('div.musicbrainz').remove();
+    const mbUI = $('<div class="section musicbrainz"><header><h3>MusicBrainz</h3></header></div>').hide();
+    const mbContentBlock = $('<div class="section_content"></div>');
+    mbUI.append(mbContentBlock);
+    return { mbUI, mbContentBlock };
+}
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //                             Insert MusicBrainz section into Discogs page                                           //
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 function insertMbUI(mbUI) {
+    let inserted = false;
     for (const sel of [
         // As of 2026-01-27, only appears in discogs UI when not logged in
         // see: https://github.com/murdos/musicbrainz-userscripts/issues/777
@@ -571,38 +578,14 @@ function insertMbUI(mbUI) {
         const section = $(sel);
         if (section.length > 0) {
             section.before(mbUI);
+            inserted = true;
             break;
         }
     }
-}
-
-// Insert links in Discogs page
-function insertMBSection(release, current_page_key) {
-    const current_page_info = link_infos[current_page_key];
-
-    const mbUI = $('<div class="section musicbrainz"><header><h3>MusicBrainz</h3></header></div>').hide();
-
-    if (DEBUG) mbUI.css({ border: '1px dotted red' });
-
-    const mbContentBlock = $('<div class="section_content"></div>');
-    mbUI.append(mbContentBlock);
-
-    if (release.maybe_buggy) {
-        const warning_buggy = $(
-            '<p><small><b>Warning</b>: this release has perhaps a buggy tracklist, please check twice the data you import.</small><p',
-        ).css({ color: 'red', 'margin-top': '4px', 'margin-bottom': '4px' });
-        mbContentBlock.prepend(warning_buggy);
+    if (!inserted) {
+        LOGGER.error('MusicBrainz: no sidebar section found to insert the MusicBrainz panel');
+        return;
     }
-
-    // Form parameters
-    const edit_note = MBImport.makeEditNote(current_page_info.clean_url, 'Discogs');
-    const parameters = MBImport.buildFormParameters(release, edit_note);
-
-    // Build form + search button
-    const innerHTML = `<div id="mb_buttons">${MBImport.buildFormHTML(parameters)}${MBImport.buildSearchButton(release)}</div>`;
-    mbContentBlock.append(innerHTML);
-
-    insertMbUI(mbUI);
 
     // FIXME: duplicates some of Discogs' CSS because they seem to use dynamically generated class names since the 2021-08-09 release page update
     $('.musicbrainz header').css({
@@ -622,6 +605,33 @@ function insertMBSection(release, current_page_key) {
         width: '100%',
         'margin-top': '5px', // FIXME: related to the above CSS hacks
     });
+}
+
+// Insert links in Discogs page
+function insertMBSection(release, current_page_key) {
+    const current_page_info = link_infos[current_page_key];
+
+    const { mbUI, mbContentBlock } = createMBSection();
+
+    if (DEBUG) mbUI.css({ border: '1px dotted red' });
+
+    if (release.maybe_buggy) {
+        const warning_buggy = $(
+            '<p><small><b>Warning</b>: this release has perhaps a buggy tracklist, please check twice the data you import.</small><p',
+        ).css({ color: 'red', 'margin-top': '4px', 'margin-bottom': '4px' });
+        mbContentBlock.prepend(warning_buggy);
+    }
+
+    // Form parameters
+    const edit_note = MBImport.makeEditNote(current_page_info.clean_url, 'Discogs');
+    const parameters = MBImport.buildFormParameters(release, edit_note);
+
+    // Build form + search button
+    const innerHTML = `<div id="mb_buttons">${MBImport.buildFormHTML(parameters)}${MBImport.buildSearchButton(release)}</div>`;
+    mbContentBlock.append(innerHTML);
+
+    insertMbUI(mbUI);
+
     $('form.musicbrainz_import').css({ width: '49%', display: 'inline-block' });
     $('form.musicbrainz_import_search').css({ float: 'right' });
     $('form.musicbrainz_import > button').css({ width: '100%', 'box-sizing': 'border-box' });
