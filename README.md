@@ -67,7 +67,7 @@ One-click importing of releases from deezer.com into MusicBrainz. Also allows to
 
 ## <a name="discogs_importer"></a> Import Discogs releases to MusicBrainz
 
-Add a button to import Discogs releases to MusicBrainz and add links to matching MusicBrainz entities for various Discogs entities (artist,release,master,label)
+Add a button to import Discogs releases to MusicBrainz and add links to matching MusicBrainz entities for various Discogs entities (artist,release,master,label). Discogs requires authenticated API requests: the first time you open a release page, the script asks for a personal access token and stores it in your browser.
 
 [![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/master/discogs_importer.user.js)
 [![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/discogs_importer.user.js)
