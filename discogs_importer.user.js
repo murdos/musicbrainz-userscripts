@@ -1,8 +1,8 @@
 // ==UserScript==
 
 // @name         Import Discogs releases to MusicBrainz
-// @description  Add a button to import Discogs releases to MusicBrainz and add links to matching MusicBrainz entities for various Discogs entities (artist,release,master,label)
-// @version      2026.11.30.1
+// @description  Add a button to import Discogs releases to MusicBrainz and add links to matching MusicBrainz entities for various Discogs entities (artist,release,master,label). Discogs requires authenticated API requests: the first time you open a release page, the script asks for a personal access token and stores it in your browser.
+// @version      2026.12.03.2
 // @namespace    http://userscripts.org/users/22504
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/discogs_importer.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/discogs_importer.user.js
@@ -18,6 +18,8 @@
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
 // @grant        GM.xmlHttpRequest
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
 // ==/UserScript==
 
 // @ts-nocheck
@@ -66,42 +68,7 @@ $(document).ready(function () {
     // Add an import button in a new section in sidebar, if we're on a release page
     let current_page_info = link_infos[current_page_key];
     if (current_page_info.type === 'release') {
-        // Discogs Webservice URL
-        let discogsWsUrl = `https://api.discogs.com/releases/${current_page_info.id}`;
-
-        $.ajax({
-            url: discogsWsUrl,
-            dataType: 'json',
-            crossDomain: true,
-            success: data => {
-                LOGGER.debug('Discogs JSON Data from API:', data);
-                try {
-                    let release = parseDiscogsRelease(data);
-                    insertMBSection(release, current_page_key);
-                } catch (e) {
-                    $('div.musicbrainz').remove();
-                    let mbUI = $('<div class="section musicbrainz"><h3>MusicBrainz</h3></div>').hide();
-                    let mbContentBlock = $('<div class="section_content"></div>');
-                    mbUI.append(mbContentBlock);
-                    let mbError = $(
-                        `<p><small>${e}<br /><b>Please <a href="https://github.com/murdos/musicbrainz-userscripts/issues">report</a> this error, along the current page URL.</b></small></p>`,
-                    );
-                    mbContentBlock.prepend(mbError);
-                    insertMbUI(mbUI);
-                    mbError.css({
-                        'background-color': '#fbb',
-                        'margin-top': '4px',
-                        'margin-bottom': '4px',
-                    });
-                    mbUI.slideDown();
-                    throw e;
-                }
-            },
-            error: function (jqXHR, textStatus, errorThrown) {
-                LOGGER.error('AJAX Status: ', textStatus);
-                LOGGER.error('AJAX error thrown: ', errorThrown);
-            },
-        });
+        loadDiscogsRelease(current_page_key);
     }
 });
 
@@ -557,10 +524,109 @@ function MBIDfromUrl(url, discogs_type, mb_type) {
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+//                                       Discogs API authentication                                                   //
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const DISCOGS_TOKEN_KEY = 'DISCOGS_API_TOKEN';
+
+// Discogs rejects unauthenticated API requests since 2025-12-01, see #1179
+function loadDiscogsRelease(current_page_key) {
+    const token = getDiscogsToken();
+    if (!token) {
+        insertDiscogsTokenSection(current_page_key);
+        return;
+    }
+
+    $.ajax({
+        url: `https://api.discogs.com/releases/${link_infos[current_page_key].id}`,
+        dataType: 'json',
+        crossDomain: true,
+        headers: { Authorization: `Discogs token=${token}` },
+        success: data => {
+            LOGGER.debug('Discogs JSON Data from API:', data);
+            try {
+                let release = parseDiscogsRelease(data);
+                insertMBSection(release, current_page_key);
+            } catch (e) {
+                insertDiscogsErrorSection(
+                    `${e}<br /><b>Please <a href="https://github.com/murdos/musicbrainz-userscripts/issues">report</a> this error, along the current page URL.</b>`,
+                );
+                throw e;
+            }
+        },
+        error: function (jqXHR, textStatus, errorThrown) {
+            LOGGER.error('AJAX Status: ', textStatus);
+            LOGGER.error('AJAX error thrown: ', errorThrown);
+            if (jqXHR.status === 401) {
+                insertDiscogsTokenSection(current_page_key, 'Your token was rejected, please check it.');
+            } else {
+                insertDiscogsErrorSection(`Discogs request failed (status ${jqXHR.status || textStatus}).`);
+            }
+        },
+    });
+}
+
+// Keep the token in userscript storage: localStorage on the Discogs origin is readable by the page's own scripts.
+// shortcut: Greasemonkey 4 has no GM_getValue, so the token lands in page localStorage there; switch to GM.getValue if GM4 users report it
+function getDiscogsToken() {
+    if (typeof GM_getValue === 'function') return GM_getValue(DISCOGS_TOKEN_KEY, '') || '';
+    return localStorage.getItem(DISCOGS_TOKEN_KEY) || '';
+}
+
+function setDiscogsToken(token) {
+    if (typeof GM_setValue === 'function') GM_setValue(DISCOGS_TOKEN_KEY, token);
+    else localStorage.setItem(DISCOGS_TOKEN_KEY, token);
+}
+
+function insertDiscogsTokenSection(current_page_key, message) {
+    const { mbUI, mbContentBlock } = createMBSection();
+
+    mbContentBlock.append(
+        `<p><small>Importing requires a <a href="https://www.discogs.com/settings/developers" target="_blank">Discogs personal access token</a>.${message ? ` ${message}` : ''}</small></p>`,
+    );
+    mbContentBlock.append(
+        '<div id="mb_buttons"><input id="discogs_token_input" type="password" size="20" placeholder="Discogs token"> <button id="discogs_token_submit" type="button">Save</button></div>',
+    );
+
+    insertMbUI(mbUI);
+
+    mbContentBlock.find('#discogs_token_input').css({ width: '95%', 'box-sizing': 'border-box' });
+
+    mbContentBlock.find('#discogs_token_submit').click(function () {
+        const token = mbContentBlock.find('#discogs_token_input').val().trim();
+        if (!token) return;
+        setDiscogsToken(token);
+        // Reloading here can lose the token before it reaches storage, so retry the request instead
+        loadDiscogsRelease(current_page_key);
+    });
+
+    mbUI.slideDown();
+}
+
+function insertDiscogsErrorSection(html) {
+    const { mbUI, mbContentBlock } = createMBSection();
+    const mbError = $(`<p><small>${html}</small></p>`);
+    mbContentBlock.prepend(mbError);
+    insertMbUI(mbUI);
+    mbError.css({ 'background-color': '#fbb', 'margin-top': '4px', 'margin-bottom': '4px' });
+    mbUI.slideDown();
+}
+
+// Empty MusicBrainz section, replacing any existing one
+function createMBSection() {
+    $('div.musicbrainz').remove();
+    const mbUI = $('<div class="section musicbrainz"><header><h3>MusicBrainz</h3></header></div>').hide();
+    const mbContentBlock = $('<div class="section_content"></div>');
+    mbUI.append(mbContentBlock);
+    return { mbUI, mbContentBlock };
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 //                             Insert MusicBrainz section into Discogs page                                           //
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 function insertMbUI(mbUI) {
+    let inserted = false;
     for (const sel of [
         // As of 2026-01-27, only appears in discogs UI when not logged in
         // see: https://github.com/murdos/musicbrainz-userscripts/issues/777
@@ -571,38 +637,14 @@ function insertMbUI(mbUI) {
         const section = $(sel);
         if (section.length > 0) {
             section.before(mbUI);
+            inserted = true;
             break;
         }
     }
-}
-
-// Insert links in Discogs page
-function insertMBSection(release, current_page_key) {
-    const current_page_info = link_infos[current_page_key];
-
-    const mbUI = $('<div class="section musicbrainz"><header><h3>MusicBrainz</h3></header></div>').hide();
-
-    if (DEBUG) mbUI.css({ border: '1px dotted red' });
-
-    const mbContentBlock = $('<div class="section_content"></div>');
-    mbUI.append(mbContentBlock);
-
-    if (release.maybe_buggy) {
-        const warning_buggy = $(
-            '<p><small><b>Warning</b>: this release has perhaps a buggy tracklist, please check twice the data you import.</small><p',
-        ).css({ color: 'red', 'margin-top': '4px', 'margin-bottom': '4px' });
-        mbContentBlock.prepend(warning_buggy);
+    if (!inserted) {
+        LOGGER.error('MusicBrainz: no sidebar section found to insert the MusicBrainz panel');
+        return;
     }
-
-    // Form parameters
-    const edit_note = MBImport.makeEditNote(current_page_info.clean_url, 'Discogs');
-    const parameters = MBImport.buildFormParameters(release, edit_note);
-
-    // Build form + search button
-    const innerHTML = `<div id="mb_buttons">${MBImport.buildFormHTML(parameters)}${MBImport.buildSearchButton(release)}</div>`;
-    mbContentBlock.append(innerHTML);
-
-    insertMbUI(mbUI);
 
     // FIXME: duplicates some of Discogs' CSS because they seem to use dynamically generated class names since the 2021-08-09 release page update
     $('.musicbrainz header').css({
@@ -622,6 +664,33 @@ function insertMBSection(release, current_page_key) {
         width: '100%',
         'margin-top': '5px', // FIXME: related to the above CSS hacks
     });
+}
+
+// Insert links in Discogs page
+function insertMBSection(release, current_page_key) {
+    const current_page_info = link_infos[current_page_key];
+
+    const { mbUI, mbContentBlock } = createMBSection();
+
+    if (DEBUG) mbUI.css({ border: '1px dotted red' });
+
+    if (release.maybe_buggy) {
+        const warning_buggy = $(
+            '<p><small><b>Warning</b>: this release has perhaps a buggy tracklist, please check twice the data you import.</small><p',
+        ).css({ color: 'red', 'margin-top': '4px', 'margin-bottom': '4px' });
+        mbContentBlock.prepend(warning_buggy);
+    }
+
+    // Form parameters
+    const edit_note = MBImport.makeEditNote(current_page_info.clean_url, 'Discogs');
+    const parameters = MBImport.buildFormParameters(release, edit_note);
+
+    // Build form + search button
+    const innerHTML = `<div id="mb_buttons">${MBImport.buildFormHTML(parameters)}${MBImport.buildSearchButton(release)}</div>`;
+    mbContentBlock.append(innerHTML);
+
+    insertMbUI(mbUI);
+
     $('form.musicbrainz_import').css({ width: '49%', display: 'inline-block' });
     $('form.musicbrainz_import_search').css({ float: 'right' });
     $('form.musicbrainz_import > button').css({ width: '100%', 'box-sizing': 'border-box' });

@@ -1,85 +1,42 @@
 import * as fs from 'node:fs';
+import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as vm from 'node:vm';
 
+import { JSDOM } from 'jsdom';
+
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '../..');
 
-type JQueryChain = {
-    hide: () => JQueryChain;
-    append: () => JQueryChain;
-    prepend: () => JQueryChain;
-    slideDown: () => JQueryChain;
-    css: () => JQueryChain;
-    attr: () => JQueryChain;
-    find: () => JQueryChain;
-    each: () => JQueryChain;
-    remove: () => JQueryChain;
-    ready: () => JQueryChain;
-};
-
-type JQueryStatic = {
-    (arg?: unknown): JQueryChain | { ready: () => { ready: () => unknown } };
-    each: (
-        collection: unknown[] | Record<string, unknown>,
-        callback: (this: unknown, index: string | number, value: unknown) => false | undefined,
-    ) => void;
-    noConflict: () => JQueryStatic;
+type AjaxRequest = {
+    url: string;
+    headers: Record<string, string>;
+    error: (jqXHR: { status: number }, textStatus: string, errorThrown: string) => void;
 };
 
 type ParseDiscogsRelease = (discogsRelease: Record<string, unknown>) => Record<string, unknown>;
 
-function createChain(): JQueryChain {
-    const chain: JQueryChain = {
-        hide: () => chain,
-        append: () => chain,
-        prepend: () => chain,
-        slideDown: () => chain,
-        css: () => chain,
-        attr: () => chain,
-        find: () => chain,
-        each: () => chain,
-        remove: () => chain,
-        ready: () => chain,
+// jQuery 2.x exports a factory when there is no global window; this is the version the userscript @requires.
+const jqueryFactory = createRequire(import.meta.url)('jquery') as (window: Window) => {
+    ajax: (options: AjaxRequest) => void;
+    fn: { ready: () => unknown };
+    fx: { off: boolean };
+};
+
+export function loadParseDiscogsRelease() {
+    // #release-stats is one of the sidebar anchors insertMbUI() looks for
+    const dom = new JSDOM('<!doctype html><html><body><div id="release-stats"></div></body></html>');
+    const ajaxRequests: AjaxRequest[] = [];
+    const jQuery = jqueryFactory(dom.window as unknown as Window);
+    // userscript bootstrapping is not needed for unit tests
+    jQuery.fn.ready = function ready() {
+        return this;
     };
-    return chain;
-}
-
-function createJQuery(): JQueryStatic {
-    const jQuery = function jQueryMock(arg?: unknown) {
-        if (typeof arg === 'object' && arg !== null && 'ready' in arg) {
-            return {
-                ready: () => ({ ready: () => undefined }),
-            };
-        }
-        return createChain();
-    } as JQueryStatic;
-
-    jQuery.each = function each(collection, callback) {
-        if (Array.isArray(collection)) {
-            for (let i = 0; i < collection.length; i++) {
-                if (callback.call(collection[i], i, collection[i]) === false) {
-                    break;
-                }
-            }
-            return;
-        }
-        for (const key of Object.keys(collection)) {
-            if (callback.call(collection[key], key, collection[key]) === false) {
-                break;
-            }
-        }
+    jQuery.fx.off = true;
+    // Records the request instead of sending it: tests assert on it and call its callbacks.
+    jQuery.ajax = options => {
+        ajaxRequests.push(options);
     };
-
-    jQuery.noConflict = function noConflict() {
-        return jQuery;
-    };
-
-    return jQuery;
-}
-
-export function loadParseDiscogsRelease(): ParseDiscogsRelease {
-    const jQuery = createJQuery();
 
     function MBLinks(this: { resolveMBID: () => string }) {
         this.resolveMBID = function resolveMBID() {
@@ -87,23 +44,28 @@ export function loadParseDiscogsRelease(): ParseDiscogsRelease {
         };
     }
 
+    const tokenStore: Record<string, string> = {};
+    const GM_getValue = (key: string, defaultValue: string) => tokenStore[key] ?? defaultValue;
+    const GM_setValue = (key: string, value: string) => {
+        tokenStore[key] = value;
+    };
+
     const sandbox: vm.Context & {
         parseDiscogsRelease?: ParseDiscogsRelease;
+        getDiscogsToken?: () => string;
+        setDiscogsToken?: (token: string) => void;
+        insertDiscogsTokenSection?: (current_page_key: string, message?: string) => void;
+        getDiscogsLinkKey?: (url: string) => string | false;
         console: Console;
     } = {
         console,
         jQuery,
         $: jQuery,
         MBLinks,
-        document: {
-            ready() {
-                // userscript bootstrapping is not needed for unit tests
-            },
-            querySelector() {
-                return null;
-            },
-        },
-        window: {},
+        GM_getValue,
+        GM_setValue,
+        document: dom.window.document,
+        window: dom.window,
         module: { exports: {} },
     };
 
@@ -121,17 +83,35 @@ export function loadParseDiscogsRelease(): ParseDiscogsRelease {
     vm.runInContext(script, sandbox);
 
     const parseDiscogsRelease = sandbox.parseDiscogsRelease;
-    if (typeof parseDiscogsRelease !== 'function') {
-        throw new Error('parseDiscogsRelease was not loaded');
+    const getDiscogsToken = sandbox.getDiscogsToken;
+    const setDiscogsToken = sandbox.setDiscogsToken;
+    const insertDiscogsTokenSection = sandbox.insertDiscogsTokenSection;
+    const getDiscogsLinkKey = sandbox.getDiscogsLinkKey;
+    if (
+        typeof parseDiscogsRelease !== 'function' ||
+        typeof getDiscogsToken !== 'function' ||
+        typeof setDiscogsToken !== 'function' ||
+        typeof insertDiscogsTokenSection !== 'function' ||
+        typeof getDiscogsLinkKey !== 'function'
+    ) {
+        throw new Error('discogs_importer.user.js was not loaded');
     }
 
-    return function parseDiscogsReleaseForTests(discogsRelease) {
-        const log = sandbox.console.log;
-        sandbox.console.log = function noop() {};
-        try {
-            return parseDiscogsRelease(discogsRelease);
-        } finally {
-            sandbox.console.log = log;
-        }
+    return {
+        parseDiscogsRelease(discogsRelease: Record<string, unknown>): Record<string, unknown> {
+            const log = sandbox.console.log;
+            sandbox.console.log = function noop() {};
+            try {
+                return parseDiscogsRelease(discogsRelease);
+            } finally {
+                sandbox.console.log = log;
+            }
+        },
+        getDiscogsToken,
+        setDiscogsToken,
+        insertDiscogsTokenSection,
+        getDiscogsLinkKey,
+        document: dom.window.document,
+        ajaxRequests,
     };
 }

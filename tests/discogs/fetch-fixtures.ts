@@ -16,12 +16,21 @@ function fixturePath(id: number): string {
 }
 
 async function fetchFixture(url: string): Promise<Record<string, unknown>> {
+    // Discogs requires authenticated requests since 2025-12-01, see issue #1179
+    const token = process.env['DISCOGS_TOKEN'];
     const response = await fetch(url, {
         headers: {
             'User-Agent': 'musicbrainz-userscripts-tests/1.0 +https://github.com/murdos/musicbrainz-userscripts',
             Accept: 'application/json',
+            ...(token ? { Authorization: `Discogs token=${token}` } : {}),
         },
     });
+
+    if (response.status === 401) {
+        throw new Error(
+            'Discogs API requires authentication: set the DISCOGS_TOKEN environment variable, see https://www.discogs.com/settings/developers',
+        );
+    }
 
     if (!response.ok) {
         throw new Error(`Discogs API error ${response.status} for ${url}`);
