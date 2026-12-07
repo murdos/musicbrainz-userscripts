@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Mastermix releases to MusicBrainz
 // @description  Import Mastermix releases and show links to matching MusicBrainz releases
-// @version      2026.11.30.1
+// @version      2026.12.07.1
 // @author       Raman Sinclair
 // @namespace    https://github.com/murdos/musicbrainz-userscripts/
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mastermix_importer.user.js
@@ -979,6 +979,8 @@
       user_cache_key;
       cache_key;
       mb_server = 'https://musicbrainz.org';
+      // Icons are loaded from GitHub because musicbrainz.org serves a bot check page for cross-site image requests.
+      icon_base_url = 'https://raw.githubusercontent.com/metabrainz/musicbrainz-server/c5b627dce2304ddfdb1d9b54d5262a7569a389d6/root/static/images/entity';
       type_link_info;
       constructor(user_cache_key, version, expiration) {
         this.supports_local_storage = (() => {
@@ -998,7 +1000,7 @@
             title: 'See this release group on MusicBrainz'
           },
           place: {
-            img_src: `<img src="${this.mb_server}/static/images/entity/place.svg" height=16 width=16 />`
+            img_src: `<img src="${this.icon_base_url}/place.svg" height=16 width=16 />`
           }
         };
         this.initCache();
@@ -1172,7 +1174,7 @@
        */
       createMusicBrainzLink(mb_url, _type, options) {
         let title = `See this ${_type} on MusicBrainz`;
-        let img_url = `${this.mb_server}/static/images/entity/${_type}.svg`;
+        let img_url = `${this.icon_base_url}/${_type}.svg`;
         let img_src = `<img src="${img_url}" height=16 width=16 />`;
         // handle overrides
         const ti = this.type_link_info[_type];
