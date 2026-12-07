@@ -2,7 +2,7 @@
 
 // @name         Import Discogs releases to MusicBrainz
 // @description  Add a button to import Discogs releases to MusicBrainz and add links to matching MusicBrainz entities for various Discogs entities (artist,release,master,label)
-// @version      2026.12.7.1
+// @version      2026.12.7.2
 // @namespace    http://userscripts.org/users/22504
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/discogs_importer.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/discogs_importer.user.js
@@ -64,44 +64,20 @@ $(document).ready(function () {
     insertMBLinks(current_page_key);
 
     // Add an import button in a new section in sidebar, if we're on a release page
-    let current_page_info = link_infos[current_page_key];
+    const current_page_info = link_infos[current_page_key];
     if (current_page_info.type === 'release') {
-        // Discogs Webservice URL
-        let discogsWsUrl = `https://api.discogs.com/releases/${current_page_info.id}`;
-
-        $.ajax({
-            url: discogsWsUrl,
-            dataType: 'json',
-            crossDomain: true,
-            success: data => {
-                LOGGER.debug('Discogs JSON Data from API:', data);
-                try {
-                    let release = parseDiscogsRelease(data);
-                    insertMBSection(release, current_page_key);
-                } catch (e) {
-                    $('div.musicbrainz').remove();
-                    let mbUI = $('<div class="section musicbrainz"><h3>MusicBrainz</h3></div>').hide();
-                    let mbContentBlock = $('<div class="section_content"></div>');
-                    mbUI.append(mbContentBlock);
-                    let mbError = $(
-                        `<p><small>${e}<br /><b>Please <a href="https://github.com/murdos/musicbrainz-userscripts/issues">report</a> this error, along the current page URL.</b></small></p>`,
-                    );
-                    mbContentBlock.prepend(mbError);
-                    insertMbUI(mbUI);
-                    mbError.css({
-                        'background-color': '#fbb',
-                        'margin-top': '4px',
-                        'margin-bottom': '4px',
-                    });
-                    mbUI.slideDown();
-                    throw e;
-                }
-            },
-            error: function (jqXHR, textStatus, errorThrown) {
-                LOGGER.error('AJAX Status: ', textStatus);
-                LOGGER.error('AJAX error thrown: ', errorThrown);
-            },
-        });
+        try {
+            const data = readDiscogsRelease(current_page_info);
+            const release = parseDiscogsRelease(data);
+            insertMBSection(release, current_page_key);
+        } catch (error) {
+            LOGGER.error('Could not import Discogs release:', error);
+            const mbUI = $('<div class="section musicbrainz"><header><h3>MusicBrainz</h3></header></div>');
+            mbUI.append(
+                '<p>Could not read this release for import. Please <a href="https://github.com/murdos/musicbrainz-userscripts/issues">report this error</a> with the release URL.</p>',
+            );
+            insertMbUI(mbUI);
+        }
     }
 });
 
@@ -645,7 +621,7 @@ function cleanup_discogs_artist_credit(obj) {
     // Fix some odd Discogs release (e.g. http://api.discogs.com/releases/1566223) that have a ',' join phrase after the last artist
     // Discogs set a join phrase even there's only one artist or when extraartists is set (ie. remix)
     const last = obj.artist_credit.length - 1;
-    if (last === 0 || obj.artist_credit[last].joinphrase === ', ') {
+    if (last === 0 || obj.artist_credit[last]?.joinphrase === ', ') {
         obj.artist_credit[last].joinphrase = '';
     }
 }
@@ -671,6 +647,77 @@ function parse_YYYY_MM_DD(date, obj) {
             }
         }
     }
+}
+
+// Adapt the release records embedded in the page to the converter’s input.
+function readDiscogsRelease({ id, clean_url }) {
+    const pageData = document.querySelector('script#dsdata');
+    const cache = pageData && JSON.parse(pageData.textContent).data;
+    const release = cache?.[`Release:{"discogsId":${id}}`];
+    if (typeof release?.title !== 'string' || !Array.isArray(release.tracks)) {
+        throw new Error(`Missing Discogs page data for release ${id}`);
+    }
+
+    function resolve(record) {
+        if (!record?.__ref) return record;
+        const result = cache[record.__ref];
+        if (!result) throw new Error(`Missing Discogs page record ${record.__ref}`);
+        return result;
+    }
+
+    function artistCredit(record) {
+        const credit = resolve(record);
+        const artist = resolve(credit.artist);
+        return {
+            id: artist?.discogsId,
+            name: artist?.name ?? credit.displayName,
+            anv: credit.nameVariation ?? '',
+            join: credit.joiningText ?? '',
+            resource_url: artist && `https://www.discogs.com/artist/${artist.discogsId}`,
+        };
+    }
+
+    function trackData(record) {
+        const track = resolve(record);
+        return {
+            title: track.title ?? '',
+            position: track.position ?? '',
+            type_: track.trackType?.toLowerCase() ?? (track.__typename === 'SubTrack' ? 'track' : undefined),
+            // The converter accepts numeric durations in milliseconds.
+            duration: track.durationInSeconds == null ? undefined : track.durationInSeconds * 1000,
+            artists: (track.primaryArtists ?? []).map(artistCredit),
+            sub_tracks: track.subTracks?.length ? track.subTracks.map(trackData) : undefined,
+        };
+    }
+
+    const master = resolve(release.masterRelease);
+    return {
+        uri: clean_url,
+        master_url: master && `https://www.discogs.com/master/${master.discogsId}`,
+        title: release.title,
+        released: release.released,
+        country: release.country,
+        artists: (release.primaryArtists ?? []).map(artistCredit),
+        labels: (release.labels ?? []).map(resolve)
+            .filter(relationship => relationship.labelRole === 'LABEL')
+            .map(relationship => {
+                const label = resolve(relationship.label);
+                return {
+                    name: relationship.displayName ?? label?.name,
+                    catno: relationship.catalogNumber,
+                    resource_url: label && `https://www.discogs.com/label/${label.discogsId}`,
+                };
+            }),
+        formats: (release.formats ?? []).map(record => {
+            const format = resolve(record);
+            return { name: format.name, qty: format.quantity, descriptions: format.description, text: format.text };
+        }),
+        identifiers: (release.barcodes ?? [])
+            .map(resolve)
+            .filter(identifier => identifier.type === 'BARCODE')
+            .map(identifier => ({ type: 'Barcode', value: identifier.value })),
+        tracklist: release.tracks.map(trackData),
+    };
 }
 
 // Analyze Discogs data and return a release object
@@ -955,7 +1002,7 @@ function parseDiscogsRelease(discogsRelease) {
         // Track number (only for Vinyl and Cassette)
         if (
             buggyTrackNumber ||
-            (release.discs[discindex].format.match(/(Vinyl|Cassette)/) && discogsTrack.position.match(/^[A-Z]+[.-]?\d*/i))
+            (release.discs[discindex].format?.match(/(Vinyl|Cassette)/) && discogsTrack.position.match(/^[A-Z]+[.-]?\d*/i))
         ) {
             track.number = discogsTrack.position;
         }
