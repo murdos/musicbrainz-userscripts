@@ -10,5 +10,12 @@
         ":automergePr",
         ":automergeRequireAllStatusChecks",
         ":label(dependencies)"
+    ],
+    "packageRules": [
+        {
+            "description": "Must match the jQuery the Discogs userscript @requires: review updates by hand",
+            "matchPackageNames": ["jquery"],
+            "automerge": false
+        }
     ]
 }
