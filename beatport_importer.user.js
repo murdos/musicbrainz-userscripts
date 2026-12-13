@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Beatport releases to MusicBrainz
 // @description  One-click importing of releases from beatport.com/release pages into MusicBrainz
-// @version      2026.12.07.1
+// @version      2026.12.13.1
 // @author       VxJasonxV
 // @namespace    https://github.com/murdos/musicbrainz-userscripts/
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/beatport_importer.user.js
@@ -1650,6 +1650,36 @@
      * it here to avoid making a duplicate request.
      */
     const interceptedReleaseCache = new Map();
+
+    /** Convert Beatport’s newer release summary to the importer’s release fields. */
+    function normalizePageData(data) {
+      const release = data.pageProps.release;
+      if (!release || !('release_id' in release)) {
+        return {
+          ...data,
+          pageProps: {
+            ...data.pageProps,
+            release
+          }
+        };
+      }
+      return {
+        ...data,
+        pageProps: {
+          ...data.pageProps,
+          release: {
+            id: release.release_id,
+            name: release.release_name,
+            new_release_date: release.release_date,
+            upc: release.upc,
+            catalog_number: release.catalog_number,
+            track_count: release.track_count,
+            artists: release.artists,
+            label: release.label
+          }
+        }
+      };
+    }
     const isTracksQuery = queryKey => {
       const key = String(queryKey);
       const matchesTracks = /tracks/.test(key);
@@ -1673,8 +1703,8 @@
         const releaseId = releaseMatch?.[1];
         if (releaseId && response.ok) {
           response.clone().json().then(data => {
-            const pageData = data;
-            const releaseIdFromData = pageData.pageProps.release?.id.toString();
+            const pageData = normalizePageData(data);
+            const releaseIdFromData = pageData.pageProps.release?.id?.toString();
             if (releaseIdFromData === releaseId) {
               interceptedReleaseCache.set(releaseId, pageData);
             }
@@ -1711,7 +1741,7 @@
       }
       try {
         const response = await fetch(pageDataURL);
-        const pageData = await response.json();
+        const pageData = normalizePageData(await response.json());
         return pageData;
       } catch (error) {
         logger.error('Error fetching release data:', error);
@@ -1809,10 +1839,11 @@
       if (initialNextDataElement && !pageData) {
         const data = JSON.parse(initialNextDataElement.innerHTML);
         // Initial load only: confirm embedded payload matches the URL before trusting it.
-        const initialReleaseId = data.props.pageProps.release?.id.toString();
+        const initialPageData = normalizePageData(data.props);
+        const initialReleaseId = initialPageData.pageProps.release?.id?.toString();
         buildId = data.buildId;
         if (initialReleaseId === releaseIdFromURL) {
-          pageData = data.props;
+          pageData = initialPageData;
         } else if (buildId) {
           pageData = await fetchReleaseFromNextDataApi(buildId, releaseIdFromURL, logger);
         }
@@ -2014,9 +2045,6 @@
       const release_url = `${window.location.origin}${window.location.pathname}`;
       try {
         const release = releaseData.pageProps.release;
-
-        // Reversing is less reliable, but the API does not provide track numbers.
-        const tracks_table = release.tracks.toReversed();
         const tracks_release = releaseData.pageProps.dehydratedState.queries.find(element => {
           const key = String(element.queryKey);
           const isTracksQuery = /tracks/.test(key);
@@ -2027,12 +2055,14 @@
           LOGGER.error('Could not find tracks data');
           return;
         }
-        const tracks_data = tracks_table.map(url => {
+        // Older payloads list track URLs in reverse order. New summaries omit them;
+        // the release tracks endpoint already returns the tracks in release order.
+        const tracks_data = release.tracks ? release.tracks.toReversed().map(url => {
           const match = url.match(/\/tracks\/(\d+)\/?$/);
           const trackId = Number(match?.[1]);
           const track = tracks_data_array.find(element => element.id === trackId && element.release.id === release.id);
           return track;
-        }).filter(track => track !== undefined);
+        }).filter(track => track !== undefined) : tracks_data_array.filter(track => track.release.id === release.id);
         if (tracks_data.length !== release.track_count) {
           LOGGER.error('Could not find complete tracks data');
           return;
