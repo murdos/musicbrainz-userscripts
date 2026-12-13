@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { Logger } from '~/lib/logger';
-import type { BeatportPageData, BeatportReleaseData, BeatportTrackData } from '~/userscripts/beatport_importer/types';
+import type { BeatportReleaseData, BeatportReleasePageData, BeatportTrackData } from '~/userscripts/beatport_importer/types';
 
 const tracksURL = 'https://api.beatport.com/v4/catalog/releases/7518082/tracks/?page=1&per_page=100';
 const logger = new Logger('beatport_test');
@@ -33,9 +33,20 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
-const setup = async (embedded = false, trackCount = 1) => {
-    const release = { id: 7518082, track_count: trackCount } as BeatportReleaseData;
-    const data: BeatportPageData = { pageProps: { release, dehydratedState: { queries: [] } } };
+const modernRelease = {
+    release_id: 7750101,
+    release_name: 'Parallax',
+    release_date: '2026-12-11T00:00:00',
+    upc: '853567849373',
+    catalog_number: 'GFR383',
+    track_count: 1,
+    artists: [{ id: 2374029, name: 'Into Moon', slug: 'into-moon' }],
+    label: { id: 25527, name: 'Girlfriend Records', slug: 'girlfriend-records' },
+};
+
+const setup = async (embedded = false, trackCount = 1, modern = false) => {
+    const release = modern ? modernRelease : ({ id: 7518082, track_count: trackCount } as BeatportReleaseData);
+    const data: BeatportReleasePageData = { pageProps: { release, dehydratedState: { queries: [] } } };
 
     if (embedded) {
         const query = { queryKey: ['release-7518082-tracks'], state: { data: { results: [track] } } };
@@ -44,7 +55,12 @@ const setup = async (embedded = false, trackCount = 1) => {
 
     const initialState = JSON.stringify({ props: data });
     const fetchMock = vi.fn<typeof fetch>();
-    const browserWindow = { location: new URL('https://www.beatport.com/release/interchange/7518082'), fetch: fetchMock };
+    const browserWindow = {
+        location: new URL(
+            modern ? 'https://www.beatport.com/release/parallax/7750101' : 'https://www.beatport.com/release/interchange/7518082',
+        ),
+        fetch: fetchMock,
+    };
     const browserDocument = { getElementById: () => ({ innerHTML: initialState }) };
     vi.stubGlobal('window', browserWindow);
     vi.stubGlobal('document', browserDocument);
@@ -57,7 +73,7 @@ const setup = async (embedded = false, trackCount = 1) => {
     const helpers = await import('~/userscripts/beatport_importer/utils/getBeatportReleaseData');
     helpers.installFetchInterceptor(logger);
 
-    return { fetchMock, getRelease: helpers.getBeatportReleaseData };
+    return { fetchMock, getRelease: helpers.getBeatportReleaseData, data };
 };
 
 it('waits for and reuses Beatport’s authenticated track response without consuming its body', async () => {
@@ -194,4 +210,50 @@ it('does not capture authorization from XHR sent to another origin', async () =>
 
     expect(release).toBeNull();
     expect(fetchMock).not.toHaveBeenCalled();
+});
+
+const expectModernRelease = (release: BeatportReleaseData | undefined) => {
+    expect(release).toEqual({
+        id: 7750101,
+        name: 'Parallax',
+        new_release_date: '2026-12-11T00:00:00',
+        upc: '853567849373',
+        catalog_number: 'GFR383',
+        track_count: 1,
+        artists: modernRelease.artists,
+        label: modernRelease.label,
+    });
+};
+
+it('imports the renamed release fields and separately loaded tracks on initial load', async () => {
+    const { fetchMock, getRelease } = await setup(false, 1, true);
+    const modernTrack = { ...track, release: { id: 7750101 } };
+    fetchMock.mockResolvedValue(Response.json({ results: [modernTrack] }));
+    await window.fetch(tracksURL.replace('7518082', '7750101'), { headers: { Authorization: 'Bearer test-only' } });
+
+    const result = await getRelease(logger);
+
+    expectModernRelease(result?.pageProps.release);
+    expect(result?.pageProps.dehydratedState.queries[0]?.state?.data.results).toEqual([modernTrack]);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+});
+
+it.each(['intercepted', 'fetched'])('normalizes %s Next data on SPA navigation', async source => {
+    const { fetchMock, getRelease, data } = await setup(true);
+    const pageData = { pageProps: { ...data.pageProps, release: modernRelease } };
+    const url = 'https://www.beatport.com/_next/data/test-build/en/release/parallax/7750101.json?id=7750101';
+    window.location.pathname = '/release/parallax/7750101';
+    vi.stubGlobal('document', { getElementById: () => ({ innerHTML: JSON.stringify({ buildId: 'test-build', props: data }) }) });
+    fetchMock.mockImplementation(async () => Response.json(pageData));
+
+    if (source === 'intercepted') {
+        await window.fetch(url);
+        // Allow the interceptor’s cloned JSON response to populate its cache.
+        await vi.advanceTimersByTimeAsync(0);
+    }
+
+    const result = await getRelease(logger);
+
+    expectModernRelease(result?.pageProps.release);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
 });

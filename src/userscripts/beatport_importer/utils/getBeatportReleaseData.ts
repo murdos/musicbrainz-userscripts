@@ -1,5 +1,5 @@
 import { Logger } from '~/lib/logger';
-import type { BeatportPageData, BeatportSSRState, BeatportTrackData } from '~/userscripts/beatport_importer/types';
+import type { BeatportPageData, BeatportReleasePageData, BeatportSSRState, BeatportTrackData } from '~/userscripts/beatport_importer/types';
 
 import { captureTrackRequest, getBeatportTracks, installXHRInterceptor } from './getBeatportTracks';
 
@@ -9,6 +9,31 @@ import { captureTrackRequest, getBeatportTracks, installXHRInterceptor } from '.
  * it here to avoid making a duplicate request.
  */
 const interceptedReleaseCache = new Map<string, BeatportPageData>();
+
+/** Convert Beatport’s newer release summary to the importer’s release fields. */
+function normalizePageData(data: BeatportReleasePageData): BeatportPageData {
+    const release = data.pageProps.release;
+    if (!release || !('release_id' in release)) {
+        return { ...data, pageProps: { ...data.pageProps, release } };
+    }
+
+    return {
+        ...data,
+        pageProps: {
+            ...data.pageProps,
+            release: {
+                id: release.release_id,
+                name: release.release_name,
+                new_release_date: release.release_date,
+                upc: release.upc,
+                catalog_number: release.catalog_number,
+                track_count: release.track_count,
+                artists: release.artists,
+                label: release.label,
+            },
+        },
+    };
+}
 
 const isTracksQuery = (queryKey: string | string[]): boolean => {
     const key = String(queryKey);
@@ -38,8 +63,8 @@ export function installFetchInterceptor(logger: Logger): void {
                 .clone()
                 .json()
                 .then((data: unknown) => {
-                    const pageData = data as BeatportPageData;
-                    const releaseIdFromData = pageData.pageProps.release?.id.toString();
+                    const pageData = normalizePageData(data as BeatportReleasePageData);
+                    const releaseIdFromData = pageData.pageProps.release?.id?.toString();
                     if (releaseIdFromData === releaseId) {
                         interceptedReleaseCache.set(releaseId, pageData);
                     }
@@ -85,7 +110,7 @@ async function fetchReleaseFromNextDataApi(
     }
     try {
         const response = await fetch(pageDataURL);
-        const pageData = (await response.json()) as unknown as BeatportPageData;
+        const pageData = normalizePageData((await response.json()) as BeatportReleasePageData);
         return pageData;
     } catch (error) {
         logger.error('Error fetching release data:', error);
@@ -189,11 +214,12 @@ export const getBeatportReleaseData = async (logger: Logger): Promise<BeatportPa
     if (initialNextDataElement && !pageData) {
         const data = JSON.parse(initialNextDataElement.innerHTML) as unknown as BeatportSSRState;
         // Initial load only: confirm embedded payload matches the URL before trusting it.
-        const initialReleaseId = data.props.pageProps.release?.id.toString();
+        const initialPageData = normalizePageData(data.props);
+        const initialReleaseId = initialPageData.pageProps.release?.id?.toString();
         buildId = data.buildId;
 
         if (initialReleaseId === releaseIdFromURL) {
-            pageData = data.props;
+            pageData = initialPageData;
         } else if (buildId) {
             pageData = await fetchReleaseFromNextDataApi(buildId, releaseIdFromURL, logger);
         }

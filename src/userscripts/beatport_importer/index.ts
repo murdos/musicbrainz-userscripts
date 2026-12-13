@@ -66,9 +66,6 @@ async function processReleasePage() {
     try {
         const release = releaseData.pageProps.release;
 
-        // Reversing is less reliable, but the API does not provide track numbers.
-        const tracks_table = release.tracks.toReversed();
-
         const tracks_release = releaseData.pageProps.dehydratedState.queries.find(element => {
             const key = String(element.queryKey);
             const isTracksQuery = /tracks/.test(key);
@@ -80,15 +77,20 @@ async function processReleasePage() {
             LOGGER.error('Could not find tracks data');
             return;
         }
-        const tracks_data = tracks_table
-            .map((url: string) => {
-                const match = url.match(/\/tracks\/(\d+)\/?$/);
-                const trackId = Number(match?.[1]);
-                const track = tracks_data_array.find(element => element.id === trackId && element.release.id === release.id);
+        // Older payloads list track URLs in reverse order. New summaries omit them;
+        // the release tracks endpoint already returns the tracks in release order.
+        const tracks_data = release.tracks
+            ? release.tracks
+                  .toReversed()
+                  .map((url: string) => {
+                      const match = url.match(/\/tracks\/(\d+)\/?$/);
+                      const trackId = Number(match?.[1]);
+                      const track = tracks_data_array.find(element => element.id === trackId && element.release.id === release.id);
 
-                return track;
-            })
-            .filter((track): track is BeatportTrackData => track !== undefined);
+                      return track;
+                  })
+                  .filter((track): track is BeatportTrackData => track !== undefined)
+            : tracks_data_array.filter(track => track.release.id === release.id);
 
         if (tracks_data.length !== release.track_count) {
             LOGGER.error('Could not find complete tracks data');
