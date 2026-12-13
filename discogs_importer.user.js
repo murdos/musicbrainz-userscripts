@@ -698,7 +698,8 @@ function readDiscogsRelease({ id, clean_url }) {
         released: release.released,
         country: release.country,
         artists: (release.primaryArtists ?? []).map(artistCredit),
-        labels: (release.labels ?? []).map(resolve)
+        labels: (release.labels ?? [])
+            .map(resolve)
             .filter(relationship => relationship.labelRole === 'LABEL')
             .map(relationship => {
                 const label = resolve(relationship.label);
