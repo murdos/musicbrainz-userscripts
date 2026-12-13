@@ -40,16 +40,25 @@ export type BeatportReleaseData = {
     id: number;
     name: string;
     new_release_date: string;
-    publish_date: string;
     upc: string;
     catalog_number: string;
     track_count: number;
-    tracks: string[];
-    artists: BeatportArtist[];
-    label: BeatportLabel;
-    bpm_range: BeatportBpmRange;
-    type: BeatportReleaseType;
-    remixers: BeatportArtist[];
+    tracks?: string[];
+    artists: Pick<BeatportArtist, 'id' | 'name' | 'slug'>[];
+    label: Pick<BeatportLabel, 'id' | 'name' | 'slug'>;
+};
+
+export type BeatportReleasePageData = {
+    pageProps: Omit<BeatportPageData['pageProps'], 'release'> & {
+        release:
+            | BeatportReleaseData
+            | (Omit<BeatportReleaseData, 'id' | 'name' | 'new_release_date' | 'tracks'> & {
+                  release_id: number;
+                  release_name: string;
+                  release_date: string;
+              })
+            | undefined;
+    };
 };
 
 export type BeatportGenre = {
@@ -95,7 +104,7 @@ export type BeatportTrackData = {
 
 export type BeatportSSRState = {
     buildId?: string;
-    props: BeatportPageData;
+    props: BeatportReleasePageData;
 };
 
 export type BeatportPageData = {
