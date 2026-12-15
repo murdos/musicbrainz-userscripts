@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Musicbrainz UI enhancements
 // @description  Various UI enhancements for Musicbrainz
-// @version      2026.11.28.1
+// @version      2026.12.15.2
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
@@ -11,6 +11,7 @@
 // @run-at       document-start
 // @require      http://ajax.googleapis.com/ajax/libs/jquery/2.1.4/jquery.js
 // @require      https://raw.github.com/murdos/mbediting.js/master/mbediting.js
+// @require      https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js
 // @resource     copyIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/copy.svg?v=2026.2.12.3
 // @resource     checkIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/check.svg?v=2026.2.12.3
 // @resource     errorIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/error.svg?v=2026.2.12.3
@@ -23,6 +24,8 @@
 // @grant        GM_setValue
 // @grant        GM_xmlhttpRequest
 // @connect      bandcamp.com
+// @connect      coverartarchive.org
+// @connect      archive.org
 // @grant        GM_addElement
 // ==/UserScript==
 
@@ -509,6 +512,117 @@ function setIsrcColumnMenu() {
 }
 setIsrcColumnMenu();
 
+function sanitizeCoverArtFilename(name) {
+    return name
+        .replace(/[<>:"/\\|?*]/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120)
+        .replace(/[. ]+$/, '');
+}
+
+function fetchOriginalCoverArt(url) {
+    return new Promise((resolve, reject) => {
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url,
+            anonymous: true,
+            responseType: 'arraybuffer',
+            timeout: 180000,
+            onload(response) {
+                if (response.status !== 200 || !response.response?.byteLength) {
+                    reject(new Error(`Invalid Cover Art Archive response (HTTP ${response.status})`));
+                    return;
+                }
+
+                resolve(new Uint8Array(response.response));
+            },
+            onerror: () => reject(new Error('Could not reach the Cover Art Archive')),
+            ontimeout: () => reject(new Error('Cover Art Archive request timed out')),
+        });
+    });
+}
+
+function installCoverArtDownload(archiveTitle) {
+    const heading = document.querySelector('#content > h2');
+    // The full-size link remains available in the size list even if the thumbnail fails to load.
+    const originalLinks = document.querySelectorAll('#content .artwork-cont > p.small > a:last-child[href]');
+    if (!heading || !originalLinks.length || typeof GM_xmlhttpRequest !== 'function') return;
+
+    const usedNames = new Set();
+    const covers = Array.from(originalLinks, (link, index) => {
+        const types = link.closest('.artwork-cont').querySelector('.artwork + p');
+        const comment = types?.nextElementSibling;
+        const cleanComment = comment?.matches('p:not(.small)')
+            ? comment.textContent
+                  .replace(/Bandcamp full-sized cover/gi, '')
+                  .trim()
+                  .replace(/^-\s+|\s+-$/g, '')
+            : '';
+        const typeName = types?.textContent.replace(/^.*?[:：]/, '').trim();
+        const base = sanitizeCoverArtFilename(cleanComment || (typeName === '-' ? '' : typeName) || '') || `Cover ${index + 1}`;
+        const url = new URL(link.href);
+        const extension = url.pathname.match(/\.[a-z0-9]+$/i)?.[0] ?? '';
+
+        let name = `${base}${extension}`;
+        for (let suffix = 2; usedNames.has(name.toLowerCase()); suffix++) {
+            name = `${base} (${suffix})${extension}`;
+        }
+        usedNames.add(name.toLowerCase());
+
+        return { url: url.href, name };
+    });
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nobutton release-title-action-btn mb-ui-cover-art-download';
+    button.title = 'Download all original cover art as a ZIP';
+    button.setAttribute('aria-label', button.title);
+    button.innerHTML = `
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+        </svg>
+    `;
+
+    const status = document.createElement('small');
+    status.setAttribute('role', 'status');
+    status.style.cssText = 'margin-inline-start: 0.6em; font-weight: normal;';
+    heading.append(button, status);
+
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+
+        try {
+            const files = Object.create(null);
+            for (const [index, cover] of covers.entries()) {
+                status.textContent = `Downloading ${index + 1} of ${covers.length}…`;
+                try {
+                    files[cover.name] = await fetchOriginalCoverArt(cover.url);
+                } catch (error) {
+                    throw new Error(`Could not download ${cover.name}`, { cause: error });
+                }
+            }
+
+            const zip = self.fflate.zipSync(files, { level: 0 });
+            const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+            const download = document.createElement('a');
+            download.href = url;
+            download.download = `${archiveTitle} - Artwork.zip`;
+            document.body.append(download);
+            download.click();
+            download.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            status.textContent = '';
+        } catch (error) {
+            status.textContent = `${error.message}. Use the download icon to retry.`;
+            console.warn('Cover art ZIP download:', error);
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
 $(document).ready(function () {
     // Follow the instructions found at https://www.last.fm/api/authentication
     // then paste your API Key between the single quotes in the variable below.
@@ -520,9 +634,19 @@ $(document).ready(function () {
     );
 
     // Hover effects for release title action buttons
-    $('head').append(
-        '<style>.release-title-action-btn { opacity: 0.8; transition: transform 0.15s ease, opacity 0.15s ease; } .release-title-action-btn:hover { opacity: 1; transform: scale(1.15); } .release-title-action-btn:active { transform: scale(1.05); }</style>',
-    );
+    $('head').append(`<style>
+        .release-title-action-btn { opacity: 0.8; transition: transform 0.15s ease, opacity 0.15s ease; }
+        .release-title-action-btn:hover { opacity: 1; transform: scale(1.15); }
+        .release-title-action-btn:active { transform: scale(1.05); }
+        button.nobutton.mb-ui-cover-art-download {
+            color: #ba478f;
+            margin-inline-start: 0.3em;
+            padding: 2px;
+            line-height: 0;
+            vertical-align: middle;
+        }
+        button.mb-ui-cover-art-download:disabled { opacity: 0.4; transform: none; cursor: default; }
+    </style>`);
 
     // Set a release label row to the special [no label] entity and [none] cat. no.
     const releaseEditorPageRegex = /^\/release\/(?:add|[a-f0-9-]{36}\/edit)\/?$/i;
@@ -743,6 +867,11 @@ $(document).ready(function () {
         const $releaseHeader = $('div.wrap-anywhere.releaseheader, div.releaseheader').first();
         const $h1 = $releaseHeader.children('h1');
         const releaseTitle = $h1.length ? $h1.text().replace(/\s+/g, ' ').trim() : '';
+        if (window.location.pathname.replace(/\/$/, '') === `/release/${mbid}/cover-art`) {
+            const artistLine = $releaseHeader.find('p.subheader').children('bdi, span.mp').first().text();
+            const archiveTitle = [artistLine, releaseTitle].map(sanitizeCoverArtFilename).filter(Boolean).join(' - ');
+            installCoverArtDownload(archiveTitle || mbid);
+        }
         const shouldShowCopyButton =
             GM_getValue('copyTitleEnabled', true) &&
             navigator.clipboard &&
