@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Musicbrainz UI enhancements
 // @description  Various UI enhancements for Musicbrainz
-// @version      2026.12.15.2
+// @version      2026.12.15.3
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
@@ -11,7 +11,7 @@
 // @run-at       document-start
 // @require      http://ajax.googleapis.com/ajax/libs/jquery/2.1.4/jquery.js
 // @require      https://raw.github.com/murdos/mbediting.js/master/mbediting.js
-// @require      https://cdn.jsdelivr.net/npm/fflate@0.8.2/umd/index.js
+// @require      https://cdn.jsdelivr.net/npm/fflate@0.8.4/umd/index.js
 // @resource     copyIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/copy.svg?v=2026.2.12.3
 // @resource     checkIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/check.svg?v=2026.2.12.3
 // @resource     errorIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/error.svg?v=2026.2.12.3
