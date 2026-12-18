@@ -1,13 +1,18 @@
 // ==UserScript==
 // @name         Import Qobuz releases to MusicBrainz
-// @description  Add a button on Qobuz's album pages to open MusicBrainz release editor with pre-filled data for the selected release
-// @version      2026.12.7.1
+// @description  Import Qobuz albums into MusicBrainz and switch between Qobuz Store, Open and Play URLs
+// @version      2026.12.18.3
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
 // @downloadURL  https://raw.github.com/murdos/musicbrainz-userscripts/master/qobuz_importer.user.js
 // @updateURL    https://raw.github.com/murdos/musicbrainz-userscripts/master/qobuz_importer.user.js
 // @match        https://www.qobuz.com/*/album/*
 // @match        https://www.qobuz.com/*/interpreter/*
 // @match        https://www.qobuz.com/*/label/*
+// @match        https://www.qobuz.com/album/*
+// @match        https://www.qobuz.com/interpreter/*
+// @match        https://open.qobuz.com/album/*
+// @match        https://open.qobuz.com/artist/*
+// @match        https://play.qobuz.com/*
 // @connect      musicbrainz.org
 // @require      https://ajax.googleapis.com/ajax/libs/jquery/2.1.4/jquery.min.js
 // @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/17f74bff40e00823f552b0f5e47a10478599f81e/lib/mbimport.js
@@ -16,6 +21,9 @@
 // @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/c9c1bbee4cb7e1d6219ddf28d19fab72608256d2/lib/mbimportstyle.js
 // @grant        GM.xmlHttpRequest
 // @grant        GM_xmlhttpRequest
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_setClipboard
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
 // @run-at       document-start
 // ==/UserScript==
@@ -73,6 +81,113 @@ function getQobuzEntityId(url, mb_type) {
             return null;
     }
     return match?.[1] || null;
+}
+
+function getQobuzDestinationUrls(url, locale) {
+    const releaseId = getQobuzEntityId(url.href, 'release');
+    const artistId = getQobuzEntityId(url.href, 'artist');
+    const id = releaseId || artistId;
+    if (!id) return null;
+
+    const type = releaseId ? 'album' : 'artist';
+    const storeType = releaseId ? 'album' : 'interpreter';
+    // Qobuz’s localized store accepts a placeholder slug when only the ID is known.
+    const store =
+        url.hostname === 'www.qobuz.com' ? `${url.origin}${url.pathname}` : `https://www.qobuz.com/${locale}/${storeType}/-/${id}`;
+
+    return {
+        Store: store,
+        Open: `https://open.qobuz.com/${type}/${id}`,
+        Play: `https://play.qobuz.com/${type}/${id}`,
+    };
+}
+
+function createQobuzLinkSwitcher(urls, hostname) {
+    const container = document.createElement('div');
+    container.id = 'qobuz-link-switcher';
+    const shadow = container.attachShadow({ mode: 'open' });
+    const dark = hostname === 'play.qobuz.com';
+    shadow.innerHTML = `<style>
+        :host { position: relative; flex: none; align-self: center; z-index: 1000; }
+        :host(.qobuz-switcher-side) { position: fixed; top: 76px; right: 8px; margin: 0; z-index: 1000; }
+        details { font: 12px/1.4 system-ui, sans-serif; color: ${dark ? '#eee' : '#333'}; }
+        summary, .links { background: ${dark ? '#242424' : '#fff'}; border: 1px solid ${dark ? '#555' : '#ccc'}; border-radius: 6px; }
+        summary { cursor: pointer; padding: 5px 8px; white-space: nowrap; }
+        .links { position: absolute; top: calc(100% + 4px); right: 0; min-width: 144px; padding: 4px; box-shadow: 0 3px 12px #0002; }
+        .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 3px 5px; }
+        a { color: ${dark ? '#8fc5ff' : '#005eb8'}; text-decoration: underline; text-underline-offset: 2px; padding: 4px 0; }
+        a:hover { text-decoration-thickness: 2px; }
+        a[aria-current] { font-weight: bold; }
+        button { font: 11px/1.4 system-ui, sans-serif; color: ${dark ? '#b5b5b5' : '#666'}; background: transparent; border: 0; border-radius: 4px; cursor: pointer; padding: 3px 6px; }
+        button:hover { color: inherit; background: ${dark ? '#444' : '#eee'}; }
+    </style><details><summary>Qobuz links</summary><div class="links"></div></details>`;
+
+    for (const [name, href] of Object.entries(urls)) {
+        const row = document.createElement('div');
+        row.className = 'row';
+        const link = document.createElement('a');
+        link.href = href;
+        link.textContent = name;
+        if (new URL(href).hostname === hostname) link.setAttribute('aria-current', 'page');
+
+        const copy = document.createElement('button');
+        copy.type = 'button';
+        copy.textContent = 'Copy';
+        copy.setAttribute('aria-label', `Copy ${name} URL`);
+        copy.addEventListener('click', () => {
+            GM_setClipboard(href, 'text');
+            copy.textContent = 'Copied';
+            setTimeout(() => {
+                copy.textContent = 'Copy';
+            }, 1200);
+        });
+        row.append(link, copy);
+        shadow.querySelector('.links').append(row);
+    }
+    return container;
+}
+
+function initialiseQobuzLinkSwitcher() {
+    let previousPath;
+    let switcher;
+    const refresh = () => {
+        const url = new URL(window.location.href);
+        const headerButton = document.querySelector(url.hostname === 'play.qobuz.com' ? '.NavBar__rightContainer' : '.header__button');
+        const inHeader = url.hostname !== 'www.qobuz.com' && headerButton;
+        const parent = inHeader ? headerButton.parentElement : document.body;
+        if (url.pathname === previousPath && switcher?.isConnected && switcher.parentElement === parent) return;
+        if (url.pathname === previousPath && !switcher) return;
+        switcher?.remove();
+        switcher = null;
+        previousPath = url.pathname;
+
+        const locale = url.hostname === 'www.qobuz.com' && url.pathname.match(/^\/([a-z]{2}-[a-z]{2})\//i)?.[1];
+        if (locale) GM_setValue('qobuzStoreLocale', locale);
+        const destinations = getQobuzDestinationUrls(url, locale || GM_getValue('qobuzStoreLocale', 'fr-fr'));
+        if (!destinations) return;
+
+        switcher = createQobuzLinkSwitcher(destinations, url.hostname);
+        if (inHeader) {
+            // The player’s global margin reset overrides normal :host margin declarations.
+            if (url.hostname === 'play.qobuz.com') switcher.style.marginInline = '12px';
+            headerButton.before(switcher);
+        } else {
+            switcher.classList.add('qobuz-switcher-side');
+            document.body.append(switcher);
+        }
+    };
+    refresh();
+    document.addEventListener(
+        'click',
+        event => {
+            if (switcher && !event.composedPath().includes(switcher)) {
+                switcher.shadowRoot.querySelector('details').open = false;
+            }
+        },
+        true,
+    );
+    // The web player changes routes without reloading the document.
+    if (window.location.hostname === 'play.qobuz.com') setInterval(refresh, 500);
 }
 
 /**
@@ -732,6 +847,9 @@ function processReleasePage({ mblinks }) {
 }
 
 $(document).ready(function () {
+    initialiseQobuzLinkSwitcher();
+    if (window.location.hostname !== 'www.qobuz.com') return;
+
     document.head.insertAdjacentHTML(
         'beforeend',
         `<style>

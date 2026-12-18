@@ -3,11 +3,12 @@ import vm from 'node:vm';
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { MBLinks } from '../../src/lib/mblinks';
+import { MBLinks } from '~/lib/mblinks';
 
 type QobuzHelpers = {
     getQobuzEntityId: (url: string, mbType: string) => string | null;
     getQobuzUrlRegex: (entityId: string, mbType: string) => string | null;
+    getQobuzDestinationUrls: (url: URL, locale: string) => Record<string, string> | null;
 };
 
 function loadQobuzHelpers(): QobuzHelpers {
@@ -26,11 +27,39 @@ function loadQobuzHelpers(): QobuzHelpers {
         document: {},
         jQuery: jquery,
     };
-    vm.runInNewContext(`${source}\nglobalThis.qobuzHelpers = { getQobuzEntityId, getQobuzUrlRegex };`, context);
+    vm.runInNewContext(`${source}\nglobalThis.qobuzHelpers = { getQobuzEntityId, getQobuzUrlRegex, getQobuzDestinationUrls };`, context);
     return (context as typeof context & { qobuzHelpers: QobuzHelpers }).qobuzHelpers;
 }
 
 const helpers = loadQobuzHelpers();
+
+describe('Qobuz link switcher', () => {
+    it('preserves the localized store album URL and removes tracking parameters', () => {
+        const store = 'https://www.qobuz.com/us-en/album/graceful-voyager-the-american-dollar/rnelwg6afivbz';
+        expect(helpers.getQobuzDestinationUrls(new URL(`${store}?utm_source=test`), 'fr-fr')).toEqual({
+            Store: store,
+            Open: 'https://open.qobuz.com/album/rnelwg6afivbz',
+            Play: 'https://play.qobuz.com/album/rnelwg6afivbz',
+        });
+    });
+
+    it.each(['open', 'play'])('generates store URLs from %s album and artist IDs', host => {
+        expect(helpers.getQobuzDestinationUrls(new URL(`https://${host}.qobuz.com/album/1234567890123`), 'us-en')).toEqual({
+            Store: 'https://www.qobuz.com/us-en/album/-/1234567890123',
+            Open: 'https://open.qobuz.com/album/1234567890123',
+            Play: 'https://play.qobuz.com/album/1234567890123',
+        });
+        expect(helpers.getQobuzDestinationUrls(new URL(`https://${host}.qobuz.com/artist/1241844`), 'us-en')).toEqual({
+            Store: 'https://www.qobuz.com/us-en/interpreter/-/1241844',
+            Open: 'https://open.qobuz.com/artist/1241844',
+            Play: 'https://play.qobuz.com/artist/1241844',
+        });
+    });
+
+    it('does not render on unrelated player routes', () => {
+        expect(helpers.getQobuzDestinationUrls(new URL('https://play.qobuz.com/discover'), 'fr-fr')).toBeNull();
+    });
+});
 
 describe('Qobuz URL lookup regexes', () => {
     it.each([
