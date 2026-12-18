@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Musicbrainz UI enhancements
 // @description  Various UI enhancements for Musicbrainz
-// @version      2026.12.15.3
+// @version      2026.12.18.1
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
@@ -656,11 +656,7 @@ $(document).ready(function () {
     if (releaseEditorPageRegex.test(window.location.pathname) && GM_getValue('noLabelButtonEnabled', false)) {
         $('head').append(`<style>
 .mb-ui-set-no-label {
-    position: absolute;
-    top: 50%;
-    left: calc(100% + 16px);
-    transform: translateY(-50%);
-    padding: 2px 6px;
+    padding: 0 6px;
     border: 1px solid #bbb;
     border-radius: 4px;
     background: linear-gradient(#fff, #f1f1f1);
@@ -677,12 +673,16 @@ $(document).ready(function () {
     background: linear-gradient(#fff, #e7e7e7);
 }
 .mb-ui-set-no-label:active {
-    transform: translateY(calc(-50% + 1px));
+    transform: translateY(1px);
     background: #e3e3e3;
     box-shadow: none;
 }
-.mb-ui-label-row {
-    position: relative;
+table.row-form > tbody > tr.mb-ui-label-row > td:first-child {
+    text-align: right;
+}
+table.row-form > tbody > tr.mb-ui-label-row > td:first-child > label {
+    width: auto;
+    margin-inline-start: 6px;
 }
 </style>`);
 
@@ -695,8 +695,8 @@ $(document).ready(function () {
             document.querySelectorAll('input[id^="label-"]').forEach(function (labelInput) {
                 const row = labelInput.closest('tr');
                 const catnoInput = row && row.querySelector('input[id^="catno-"]');
-                const removeButton = row && row.querySelector('.remove-release-label');
-                if (!catnoInput || !removeButton || row.querySelector('.mb-ui-set-no-label')) return;
+                const label = row && row.querySelector('td:first-child > label');
+                if (!catnoInput || !label || row.querySelector('.mb-ui-set-no-label')) return;
                 row.classList.add('mb-ui-label-row');
 
                 const button = document.createElement('button');
@@ -708,7 +708,7 @@ $(document).ready(function () {
                     setInputValue(labelInput, '157afde4-4bf5-4039-8ad2-5a15acc85176');
                     setInputValue(catnoInput, '[none]');
                 });
-                removeButton.insertAdjacentElement('beforebegin', button);
+                label.insertAdjacentElement('beforebegin', button);
             });
         };
 
