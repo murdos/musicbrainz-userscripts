@@ -222,10 +222,10 @@ function setRecordingComments() {
                         });
                 }
             });
-
-        })
-        .fail(function(data) {
-            $container.append("<span style='color: red'><b>Edit recording comments</b>: Error " + data.status + " “" + data.statusText + "”</span>");
+        }).fail(function (data) {
+            $container.append(
+                "<span style='color: red'><b>Edit recording comments</b>: Error " + data.status + ' “' + data.statusText + '”</span>',
+            );
         });
     }, 1000);
 }
