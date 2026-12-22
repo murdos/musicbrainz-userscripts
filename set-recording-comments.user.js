@@ -52,7 +52,7 @@ function setRecordingComments() {
     let $tracks;
     let $inputs = $();
     let EDIT_RECORDING_EDIT = 72;
-    let loading_error = null;
+
     const MBID_REGEX = /[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}/;
 
     $('head').append(
@@ -223,9 +223,7 @@ function setRecordingComments() {
                 }
             });
         }).fail(function (data) {
-            $container.append(
-                "<span style='color: red'><b>Edit recording comments</b>: Error " + data.status + ' “' + data.statusText + '”</span>',
-            );
+            $container.append(`<span style='color: red'><b>Edit recording comments</b>: Error ${data.status} “${data.statusText}”</span>`);
         });
     }, 1000);
 }
