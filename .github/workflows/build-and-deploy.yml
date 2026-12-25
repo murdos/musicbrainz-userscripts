@@ -28,18 +28,10 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
           persist-credentials: true
 
-      - uses: pnpm/action-setup@v6.0.10
+      - name: Setup pnpm & Node.js and install dependencies
+        uses: pnpm/setup@v3.2.0
         with:
-          run_install: false
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6.5.0
-        with:
-          node-version-file: 'package.json'
-          cache: 'pnpm'
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+          cache: true
 
       - name: Run type checking
         run: pnpm type-check
