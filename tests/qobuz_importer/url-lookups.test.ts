@@ -227,57 +227,64 @@ describe('MBLinks regex URL search', () => {
         expect(complete).toHaveBeenCalledWith({ found: false, status: 'success' });
     });
 
-    it('reports a terminal lookup failure separately from no match', async () => {
-        vi.stubGlobal(
-            'fetch',
-            vi.fn(() => Promise.resolve({ ok: false, status: 400 })),
-        );
-        const complete = vi.fn();
+    it('reports a terminal failure to all subscribers and allows a new lookup', async () => {
+        const { promise, resolve } = Promise.withResolvers<Response>();
+        const fetchMock = vi
+            .fn<typeof fetch>()
+            .mockReturnValueOnce(promise)
+            .mockResolvedValueOnce(new Response(null, { status: 404 }));
+        vi.stubGlobal('fetch', fetchMock);
+        const firstComplete = vi.fn();
+        const duplicateComplete = vi.fn();
+        const nextComplete = vi.fn();
         const mblinks = new MBLinks('FAILED_LOOKUP_TEST');
+        const query = { url: 'https://example.com/release', mb_type: 'release', insert_func: vi.fn() };
 
-        mblinks.searchAndDisplayMbLinks([
-            {
-                url: 'https://example.com/release',
-                mb_type: 'release',
-                insert_func: vi.fn(),
-                complete_func: complete,
-            },
-        ]);
+        mblinks.searchAndDisplayMbLinks([{ ...query, complete_func: firstComplete }]);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        mblinks.searchAndDisplayMbLinks([{ ...query, complete_func: duplicateComplete }]);
+
+        resolve(new Response(null, { status: 400 }));
+        await vi.advanceTimersByTimeAsync(0);
+        for (const complete of [firstComplete, duplicateComplete]) {
+            expect(complete).toHaveBeenCalledExactlyOnceWith({ found: false, status: 'error' });
+        }
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+
+        mblinks.searchAndDisplayMbLinks([{ ...query, complete_func: nextComplete }]);
         await vi.advanceTimersByTimeAsync(1000);
-
-        expect(complete).toHaveBeenCalledWith({ found: false, status: 'error' });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(nextComplete).toHaveBeenCalledExactlyOnceWith({ found: false, status: 'success' });
     });
 
-    it('does not complete a lookup while a failed request is waiting to retry', async () => {
+    it('shares a retrying lookup with a subscriber that arrives during backoff', async () => {
+        const resource = 'https://example.com/release';
+        const releaseId = 'c2c43990-6a04-48eb-90cf-cc82138a5894';
         const fetchMock = vi
-            .fn()
-            .mockImplementationOnce(() => Promise.resolve({ ok: false, status: 503 }))
-            .mockImplementationOnce(() =>
-                Promise.resolve({
-                    ok: true,
-                    status: 200,
-                    json: () => Promise.resolve({ resource: 'https://example.com/release', relations: [] }),
-                }),
-            );
+            .fn<typeof fetch>()
+            .mockResolvedValueOnce(new Response(null, { status: 503, headers: { 'Retry-After': '2' } }))
+            .mockResolvedValueOnce(Response.json({ resource, relations: [{ release: { id: releaseId } }] }));
         vi.stubGlobal('fetch', fetchMock);
-        const complete = vi.fn();
+        const first = { url: resource, mb_type: 'release', insert_func: vi.fn(), complete_func: vi.fn() };
+        const duplicate = { ...first, insert_func: vi.fn(), complete_func: vi.fn() };
         const mblinks = new MBLinks('RETRYING_LOOKUP_TEST');
 
-        mblinks.searchAndDisplayMbLinks([
-            {
-                url: 'https://example.com/release',
-                mb_type: 'release',
-                insert_func: vi.fn(),
-                complete_func: complete,
-            },
-        ]);
-        await vi.advanceTimersByTimeAsync(1_999);
-
-        expect(complete).not.toHaveBeenCalled();
+        mblinks.searchAndDisplayMbLinks([first]);
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        mblinks.searchAndDisplayMbLinks([duplicate]);
+        await vi.advanceTimersByTimeAsync(999);
+        expect(first.complete_func).not.toHaveBeenCalled();
+        expect(duplicate.complete_func).not.toHaveBeenCalled();
 
         await vi.advanceTimersByTimeAsync(1);
-
-        expect(complete).toHaveBeenCalledWith({ found: false, status: 'success' });
+        for (const subscriber of [first, duplicate]) {
+            expect(subscriber.insert_func).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(`/release/${releaseId}`));
+            expect(subscriber.complete_func).toHaveBeenCalledExactlyOnceWith({ found: true, status: 'success' });
+        }
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fetchMock).toHaveBeenCalledTimes(2);
     });
 
     it('reports a failure from the relationship stage of a regex lookup', async () => {
