@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MB: Enhanced Cover Art Uploads (murdos fork)
 // @description  Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).
-// @version      2026.12.25.2
+// @version      2026.12.25.3
 // @author       ROpdebee
 // @license      MIT; https://opensource.org/licenses/MIT
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
@@ -1280,9 +1280,7 @@ SOFTWARE.
 
     /* eslint-disable no-restricted-globals */
 
-    const hasGMXHR =
-    // @ts-expect-error GMv3 API.
-    typeof GM_xmlHttpRequest !== 'undefined' ||
+    const hasGMXHR = typeof GM_xmlhttpRequest !== 'undefined' ||
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Might be using GMv3 API.
     typeof GM !== 'undefined' && GM.xmlHttpRequest !== undefined;
     function constructErrorMessage(options, response) {
@@ -4323,11 +4321,49 @@ SOFTWARE.
       document.head.insertAdjacentElement('beforeend', cssElement);
     }
 
+    const MAX_TIMEOUT_MS = 2_147_483_647;
+    const MAX_RETRIES_WITHOUT_HEADER = 5;
+    function parseRetryAfterMs(header) {
+      if (!header) return undefined;
+      if (/^\d+$/.test(header)) {
+        const delayMs = Number(header) * 1000;
+        return Number.isFinite(delayMs) ? delayMs : undefined;
+      }
+
+      // HTTP dates start with a weekday. Avoid letting Date.parse interpret malformed numbers as dates.
+      const retryAt = /^[a-z]{3}/i.test(header) ? Date.parse(header) : NaN;
+      return Number.isNaN(retryAt) ? undefined : Math.max(0, retryAt - Date.now());
+    }
+    async function waitForRetry(delayMs) {
+      // Split waits that would overflow a browser timer.
+      while (delayMs > 0) {
+        const intervalMs = Math.min(delayMs, MAX_TIMEOUT_MS);
+        await new Promise(resolve => setTimeout(resolve, intervalMs));
+        delayMs -= intervalMs;
+      }
+    }
     async function getReleaseUrlARs(releaseId) {
       // TODO: Interacting with the ws/ endpoint should probably be factored out
-      const response = await request.get(`https://musicbrainz.org/ws/2/release/${releaseId}?inc=url-rels&fmt=json`);
-      const metadata = await response.json();
-      return metadata.relations ?? /* istanbul ignore next: Likely won't happen */[];
+      const url = `https://musicbrainz.org/ws/2/release/${releaseId}?inc=url-rels&fmt=json`;
+      let retriesWithoutHeader = 0;
+      while (true) {
+        try {
+          const response = await request.get(url);
+          const metadata = await response.json();
+          return metadata.relations ?? /* istanbul ignore next: Likely won’t happen */[];
+        } catch (error) {
+          if (!(error instanceof HTTPResponseError) || error.statusCode !== 503) throw error;
+          const retryAfterMs = parseRetryAfterMs(error.response.headers.get('Retry-After'));
+          if (retryAfterMs !== undefined) {
+            await waitForRetry(retryAfterMs);
+            continue;
+          }
+          if (retriesWithoutHeader === MAX_RETRIES_WITHOUT_HEADER) throw error;
+          const backoffMs = 1000 * 2 ** retriesWithoutHeader;
+          retriesWithoutHeader++;
+          await waitForRetry(backoffMs);
+        }
+      }
     }
     async function getURLsForRelease(releaseId, options) {
       const {

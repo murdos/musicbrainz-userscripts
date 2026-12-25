@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MB: Display CAA image dimensions (murdos fork)
 // @description  Displays the dimensions and size of images in the cover art archive. Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).
-// @version      2026.12.25.1
+// @version      2026.12.25.2
 // @author       ROpdebee
 // @license      MIT; https://opensource.org/licenses/MIT
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
@@ -1085,9 +1085,7 @@ SOFTWARE.
 
     /* eslint-disable no-restricted-globals */
 
-    const hasGMXHR =
-    // @ts-expect-error GMv3 API.
-    typeof GM_xmlHttpRequest !== 'undefined' ||
+    const hasGMXHR = typeof GM_xmlhttpRequest !== 'undefined' ||
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Might be using GMv3 API.
     typeof GM !== 'undefined' && GM.xmlHttpRequest !== undefined;
     function constructErrorMessage(options, response) {
