@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const releaseId = 'f6f2b7c8-7656-4c4f-acf8-2b2d017aaded';
 const bandcampUrl = 'https://artist.bandcamp.com/album/example';
+const vgmdbUrl = 'https://vgmdb.net/album/123';
 const now = new Date('2026-12-25T02:35:09Z');
 
 function busy(retryAfter?: string): Response {
@@ -14,6 +15,7 @@ function release(): Response {
 
 describe('cover art release URL lookup', () => {
     const fetchMock = vi.fn<typeof fetch>();
+    let getReleaseIDsForURL: typeof import('~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/urls').getReleaseIDsForURL;
     let getURLsForRelease: typeof import('~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/urls').getURLsForRelease;
 
     beforeEach(async () => {
@@ -21,9 +23,8 @@ describe('cover art release URL lookup', () => {
         vi.setSystemTime(now);
         fetchMock.mockReset();
         vi.stubGlobal('fetch', fetchMock);
-        vi.stubGlobal('GM_info', {});
         vi.resetModules();
-        ({ getURLsForRelease } = await import('~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/urls'));
+        ({ getReleaseIDsForURL, getURLsForRelease } = await import('~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/urls'));
     });
 
     afterEach(() => {
@@ -43,48 +44,60 @@ describe('cover art release URL lookup', () => {
         await expect(urls).resolves.toEqual([new URL(bandcampUrl)]);
     });
 
-    it('backs off after missing or malformed headers and stops after five retries', async () => {
+    it('backs off after missing or malformed headers and stops within the shared retry budget', async () => {
         fetchMock
             .mockResolvedValueOnce(busy())
             .mockResolvedValueOnce(busy('-1'))
             .mockImplementation(async () => busy());
 
         const urls = getURLsForRelease(releaseId);
-        const failure = expect(urls).rejects.toMatchObject({ statusCode: 503 });
+        const failure = expect(urls).rejects.toThrow('MusicBrainz returned HTTP 503');
         for (const [retry, waitMs] of [1000, 2000, 4000, 8000, 16_000].entries()) {
             await vi.advanceTimersByTimeAsync(waitMs - 1);
             expect(fetchMock).toHaveBeenCalledTimes(retry + 1);
             await vi.advanceTimersByTimeAsync(1);
             expect(fetchMock).toHaveBeenCalledTimes(retry + 2);
         }
+        await vi.advanceTimersByTimeAsync(269_000);
         await failure;
+        expect(fetchMock).toHaveBeenCalledTimes(14);
         expect(vi.getTimerCount()).toBe(0);
     });
 
     it('fails immediately on other HTTP errors', async () => {
         fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
 
-        await expect(getURLsForRelease(releaseId)).rejects.toMatchObject({ statusCode: 404 });
+        await expect(getURLsForRelease(releaseId)).rejects.toThrow('MusicBrainz returned HTTP 404');
         expect(fetchMock).toHaveBeenCalledTimes(1);
         expect(vi.getTimerCount()).toBe(0);
     });
 
-    it('keeps honoring updated Retry-After headers after using all five fallback retries', async () => {
-        const fallbackWaits = [1000, 2000, 4000, 8000, 16_000];
-        const retryAfterSeconds = [2, 1, 3, 5, 2, 4];
-        for (const _wait of fallbackWaits) fetchMock.mockResolvedValueOnce(busy());
-        for (const seconds of retryAfterSeconds) fetchMock.mockResolvedValueOnce(busy(String(seconds)));
-        fetchMock.mockResolvedValueOnce(release());
+    it('pauses both lookup directions when a URL-to-release lookup is throttled', async () => {
+        fetchMock
+            .mockResolvedValueOnce(busy('5'))
+            .mockResolvedValueOnce(Response.json({ relations: [{ release: { id: releaseId } }] }))
+            .mockResolvedValueOnce(release());
 
+        const ids = getReleaseIDsForURL(vgmdbUrl);
         const urls = getURLsForRelease(releaseId);
-        const waits = [...fallbackWaits, ...retryAfterSeconds.map(seconds => seconds * 1000)];
-        for (const [retry, waitMs] of waits.entries()) {
-            await vi.advanceTimersByTimeAsync(waitMs - 1);
-            expect(fetchMock).toHaveBeenCalledTimes(retry + 1);
-            await vi.advanceTimersByTimeAsync(1);
-            expect(fetchMock).toHaveBeenCalledTimes(retry + 2);
-        }
+        const endpoint = `https://musicbrainz.org/ws/2/url?resource=${encodeURIComponent(vgmdbUrl)}&inc=release-rels&fmt=json`;
+        await vi.advanceTimersByTimeAsync(4999);
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([endpoint]);
+
+        await vi.advanceTimersByTimeAsync(1);
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([endpoint, endpoint]);
+        await expect(ids).resolves.toEqual([releaseId]);
+
+        await vi.advanceTimersByTimeAsync(1000);
+        expect(fetchMock).toHaveBeenCalledTimes(3);
         await expect(urls).resolves.toEqual([new URL(bandcampUrl)]);
+    });
+
+    it('returns no matches for a URL MusicBrainz does not know', async () => {
+        fetchMock.mockResolvedValueOnce(new Response(null, { status: 404 }));
+
+        await expect(getReleaseIDsForURL(vgmdbUrl)).resolves.toEqual([]);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
     it('reads Retry-After through the legacy userscript request API', async () => {
@@ -98,10 +111,8 @@ describe('cover art release URL lookup', () => {
             });
         });
         vi.stubGlobal('GM_xmlhttpRequest', gmRequest);
-        vi.resetModules();
-        const { getURLsForRelease: getURLsWithGM } = await import('~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/urls');
 
-        const urls = getURLsWithGM(releaseId);
+        const urls = getURLsForRelease(releaseId);
         await vi.advanceTimersByTimeAsync(2999);
         expect(gmRequest).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(1);
