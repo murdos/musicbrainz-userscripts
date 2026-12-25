@@ -57,6 +57,13 @@
         "vitest": "^5.1.2",
         "zod": "^4.6.7"
     },
+    "devEngines": {
+        "runtime": {
+            "name": "node",
+            "version": "24.x",
+            "onFail": "warn"
+        }
+    },
     "engines": {
         "node": "24.x"
     },
