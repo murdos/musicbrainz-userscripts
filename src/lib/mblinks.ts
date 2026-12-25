@@ -61,71 +61,11 @@ interface LinkInfo {
     img_src?: string;
 }
 
-interface AjaxRequestContext {
-    failureHandlers: (() => void)[];
-    handlers: ((data: BatchResponse) => void)[];
-    query: string;
-    mblinks: MBLinks;
-}
-
-interface AjaxRequest {
-    handler: (this: AjaxRequestContext) => void;
-    next: string;
-    context: AjaxRequestContext;
-}
-
 interface RegexLookup {
     batch: MBLinkQuery[];
     discoveredResources: Set<string>;
     outcomes: Map<MBLinkQuery, { failed: boolean; found: boolean }>;
     pending: number;
-}
-
-class AjaxRequests {
-    // properties: "key": {handler: function, next: property, context: {}}
-    first = '';
-    last = '';
-    [key: string]: string | AjaxRequest | ((...args: never[]) => unknown);
-
-    empty(): boolean {
-        return this.first == '';
-    }
-
-    push(key: string, handler: AjaxRequest['handler'], context: AjaxRequestContext): void {
-        const request = this[key];
-        if (typeof request === 'object') {
-            request.handler = handler;
-            request.context = context;
-        } else {
-            this[key] = { handler: handler, next: '', context: context };
-            if (this.first == '') {
-                this.first = this.last = key;
-            } else {
-                const lastRequest = this[this.last];
-                if (typeof lastRequest === 'object') {
-                    lastRequest.next = key;
-                }
-                this.last = key;
-            }
-        }
-    }
-
-    shift(): (() => void) | undefined {
-        if (this.empty()) {
-            return;
-        }
-        const key = this.first;
-        const request = this[key];
-        if (typeof request !== 'object') {
-            return;
-        }
-        const handler = request.handler;
-        const context = request.context;
-        this.first = request.next;
-        // oxlint-disable-next-line typescript/no-dynamic-delete -- Kept in line with the original request queue.
-        delete this[key]; // delete this property
-        return handler.bind(context);
-    }
 }
 
 /**
@@ -208,8 +148,8 @@ function queryMatchesResource(query: MBLinkQuery, resource: string): boolean {
 // expiration = time in minutes before an entry is refreshed, value <= 0 disables cache reads, if undefined or false, use defaults
 export class MBLinks {
     supports_local_storage: boolean;
-    ajax_requests = new AjaxRequests();
     private readonly requests = new MusicBrainzRequests();
+    private readonly pendingLookups = new Map<string, Promise<BatchResponse>>();
     cache: Record<string, CacheEntry> = {};
     expirationMinutes: number;
     user_cache_key: string;
@@ -244,30 +184,22 @@ export class MBLinks {
         };
 
         this.initCache();
-        this.initAjaxEngine();
-    }
-
-    initAjaxEngine(): void {
-        const ajax_requests = this.ajax_requests;
-        setInterval(function () {
-            if (!ajax_requests.empty()) {
-                const request = ajax_requests.shift();
-                if (typeof request === 'function') {
-                    request();
-                }
-            }
-        }, 1000);
     }
 
     getJSONWithRetry(url: string, successCallback: (data: BatchResponse) => void, alwaysCallback?: (succeeded: boolean) => void): void {
-        // The URL endpoint uses 404 to report a resource with no relationships.
-        void this.requests
-            .getJSON<BatchResponse>(url, {})
-            .then(successCallback)
-            .then(
-                () => alwaysCallback?.(true),
-                () => alwaysCallback?.(false),
-            );
+        let lookup = this.pendingLookups.get(url);
+        if (!lookup) {
+            // The URL endpoint uses 404 to report a resource with no relationships.
+            lookup = this.requests.getJSON<BatchResponse>(url, {}).finally(() => {
+                this.pendingLookups.delete(url);
+            });
+            this.pendingLookups.set(url, lookup);
+        }
+
+        void lookup.then(successCallback).then(
+            () => alwaysCallback?.(true),
+            () => alwaysCallback?.(false),
+        );
     }
 
     initCache(): void {
@@ -367,9 +299,6 @@ export class MBLinks {
     // urls_data should be an array of objects with the following structure:
     // { url: string, mb_type: string, insert_func: function, key: string }
     searchAndDisplayMbLinks(urls_data: MBLinkQuery[]): void {
-        // oxlint-disable-next-line typescript/no-this-alias -- Kept in line with the original callback contexts.
-        const mblinks = this;
-
         // Filter out URLs that are already cached
         const uncached_urls: MBLinkQuery[] = [];
 
@@ -378,11 +307,11 @@ export class MBLinks {
             if (this.is_cached(key)) {
                 // Handle cached results immediately
                 const data_type = data.mb_type.replace('-', '_');
-                mblinks.cache[key]!.urls!.forEach(cacheEntry => {
+                this.cache[key]!.urls!.forEach(cacheEntry => {
                     const mb_url = typeof cacheEntry === 'string' ? cacheEntry : cacheEntry.url;
                     const ended = typeof cacheEntry === 'string' ? false : cacheEntry.ended;
                     const options = data_type === 'release' ? { ended } : {};
-                    data.insert_func(mblinks.createMusicBrainzLink(mb_url, data_type, options));
+                    data.insert_func(this.createMusicBrainzLink(mb_url, data_type, options));
                 });
                 data.complete_func?.({ found: true, status: 'success' });
             } else {
@@ -400,17 +329,9 @@ export class MBLinks {
             const batch = uncached_urls.slice(i, i + BATCH_SIZE);
             const resources = batch.map(data => encodeURIComponent(data.url)).join('&resource=');
             const mb_type = batch[0]!.mb_type;
-            const query = `${mblinks.mb_server}/ws/2/url?resource=${resources}&inc=${mb_type}-rels`;
+            const query = `${this.mb_server}/ws/2/url?resource=${resources}&inc=${mb_type}-rels`;
 
-            // Merge with previous context if there's already a pending ajax request
-            let handlers: ((data: BatchResponse) => void)[] = [];
-            let failureHandlers: (() => void)[] = [];
-            const request = mblinks.ajax_requests[query];
-            if (typeof request === 'object') {
-                handlers = request.context.handlers;
-                failureHandlers = request.context.failureHandlers;
-            }
-            handlers.push(function (data) {
+            const displayMatches = (data: BatchResponse): void => {
                 const foundQueries = new Set<MBLinkQuery>();
                 if ('urls' in data) {
                     const processedResources: Record<string, boolean> = {};
@@ -418,7 +339,7 @@ export class MBLinks {
                         if (processedResources[url_data.resource]) return;
                         processedResources[url_data.resource] = true;
                         processUrlMatch({
-                            mblinks,
+                            mblinks: this,
                             batch,
                             resource: url_data.resource,
                             relations: url_data.relations,
@@ -430,46 +351,25 @@ export class MBLinks {
                      * For some reason, for a single entity request the API response has a different shape.
                      */
                     processUrlMatch({
-                        mblinks,
+                        mblinks: this,
                         batch,
                         resource: data.resource,
                         relations: data.relations,
                         foundQueries,
                     });
                 }
-                mblinks.saveCache();
+                this.saveCache();
                 batch.forEach(queryData => {
                     queryData.complete_func?.({ found: foundQueries.has(queryData), status: 'success' });
                 });
+            };
+            this.getJSONWithRetry(query, displayMatches, succeeded => {
+                if (!succeeded) {
+                    batch.forEach(queryData => {
+                        queryData.complete_func?.({ found: false, status: 'error' });
+                    });
+                }
             });
-            failureHandlers.push(() => {
-                batch.forEach(queryData => queryData.complete_func?.({ found: false, status: 'error' }));
-            });
-
-            mblinks.ajax_requests.push(
-                query,
-                function () {
-                    // oxlint-disable-next-line typescript/no-this-alias -- Kept in line with the original callback context.
-                    const ctx = this;
-                    ctx.mblinks.getJSONWithRetry(
-                        ctx.query,
-                        function (data) {
-                            ctx.handlers.forEach(handler => {
-                                handler(data);
-                            });
-                        },
-                        function (succeeded) {
-                            if (!succeeded) ctx.failureHandlers.forEach(handler => handler());
-                        },
-                    );
-                },
-                {
-                    failureHandlers,
-                    handlers: handlers,
-                    query: query,
-                    mblinks: mblinks,
-                },
-            );
         }
     }
 
@@ -478,18 +378,16 @@ export class MBLinks {
      * then resolve the discovered resources to load their relationships.
      */
     searchAndDisplayMbLinksByRegex(urls_data: MBLinkQuery[]): void {
-        // oxlint-disable-next-line typescript/no-this-alias -- Kept in line with the callback contexts above.
-        const mblinks = this;
         const uncachedQueries: MBLinkQuery[] = [];
 
         urls_data.forEach(data => {
             const key = data.key || data.url;
             if (this.is_cached(key)) {
                 const dataType = data.mb_type.replace('-', '_');
-                mblinks.cache[key]!.urls!.forEach(cacheEntry => {
+                this.cache[key]!.urls!.forEach(cacheEntry => {
                     const mbUrl = typeof cacheEntry === 'string' ? cacheEntry : cacheEntry.url;
                     const ended = typeof cacheEntry === 'string' ? false : cacheEntry.ended;
-                    data.insert_func(mblinks.createMusicBrainzLink(mbUrl, dataType, dataType === 'release' ? { ended } : {}));
+                    data.insert_func(this.createMusicBrainzLink(mbUrl, dataType, dataType === 'release' ? { ended } : {}));
                 });
                 data.complete_func?.({ found: true, status: 'success' });
             } else if (data.url_regex) {
@@ -513,19 +411,9 @@ export class MBLinks {
 
     private enqueueRegexSearchPage(batch: MBLinkQuery[], regex: string, offset: number, lookup: RegexLookup): void {
         lookup.pending += 1;
-        // oxlint-disable-next-line typescript/no-this-alias -- Kept in line with the callback contexts above.
-        const mblinks = this;
         const search = `url:/(${regex})/`;
-        const query = `${mblinks.mb_server}/ws/2/url?query=${encodeURIComponent(search)}&fmt=json&limit=100&offset=${offset}`;
-        let handlers: ((data: BatchResponse) => void)[] = [];
-        let failureHandlers: (() => void)[] = [];
-        const request = mblinks.ajax_requests[query];
-        if (typeof request === 'object') {
-            handlers = request.context.handlers;
-            failureHandlers = request.context.failureHandlers;
-        }
-
-        handlers.push(function (data) {
+        const query = `${this.mb_server}/ws/2/url?query=${encodeURIComponent(search)}&fmt=json&limit=100&offset=${offset}`;
+        const processPage = (data: BatchResponse): void => {
             const urls = data.urls ?? [];
             const discoveredQueries: MBLinkQuery[] = [];
             const discoveredResources = new Set<string>();
@@ -547,46 +435,28 @@ export class MBLinks {
                             const outcome = lookup.outcomes.get(queryData)!;
                             outcome.found ||= result.found;
                             outcome.failed ||= result.status === 'error';
-                            mblinks.finishRegexOperation(lookup);
+                            this.finishRegexOperation(lookup);
                         },
                     });
                 });
             });
-            mblinks.searchAndDisplayMbLinks(discoveredQueries);
+            this.searchAndDisplayMbLinks(discoveredQueries);
 
             const responseOffset = data.offset ?? offset;
             const nextOffset = responseOffset + urls.length;
             if (typeof data.count === 'number' && urls.length > 0 && nextOffset < data.count) {
-                mblinks.enqueueRegexSearchPage(batch, regex, nextOffset, lookup);
+                this.enqueueRegexSearchPage(batch, regex, nextOffset, lookup);
             }
-            mblinks.finishRegexOperation(lookup);
+            this.finishRegexOperation(lookup);
+        };
+        this.getJSONWithRetry(query, processPage, succeeded => {
+            if (!succeeded) {
+                lookup.outcomes.forEach(outcome => {
+                    outcome.failed = true;
+                });
+                this.finishRegexOperation(lookup);
+            }
         });
-        failureHandlers.push(() => {
-            lookup.outcomes.forEach(outcome => {
-                outcome.failed = true;
-            });
-            mblinks.finishRegexOperation(lookup);
-        });
-
-        mblinks.ajax_requests.push(
-            query,
-            function () {
-                // oxlint-disable-next-line typescript/no-this-alias -- Kept in line with the original callback context.
-                const ctx = this;
-                ctx.mblinks.getJSONWithRetry(
-                    ctx.query,
-                    function (data) {
-                        ctx.handlers.forEach(handler => {
-                            handler(data);
-                        });
-                    },
-                    function (succeeded) {
-                        if (!succeeded) ctx.failureHandlers.forEach(handler => handler());
-                    },
-                );
-            },
-            { failureHandlers, handlers, query, mblinks },
-        );
     }
 
     private finishRegexOperation(lookup: RegexLookup): void {
