@@ -24,7 +24,7 @@
         "*://vgmdb.net/album/*"
     ],
     "exclude": ["*://atisket.pulsewidth.org.uk/"],
-    "require": ["https://github.com/qsniyg/maxurl/blob/045102cc7c5ac821254eadc52970343ddd04f036/userscript.user.js?raw=true"],
+    "require": ["https://github.com/qsniyg/maxurl/blob/2c940ae1941bd300bfc16556c886c808466c3bcd/userscript.user.js?raw=true"],
     "resource": ["amazonFavicon https://www.amazon.com/favicon.ico"],
     "grant": [
         "GM_xmlhttpRequest",
