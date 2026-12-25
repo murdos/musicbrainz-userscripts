@@ -30,8 +30,7 @@ interface RequestFunction {
 }
 
 const hasGMXHR =
-    // @ts-expect-error GMv3 API.
-    typeof GM_xmlHttpRequest !== 'undefined' ||
+    typeof GM_xmlhttpRequest !== 'undefined' ||
     // eslint-disable-next-line @typescript-eslint/no-unnecessary-condition -- Might be using GMv3 API.
     (typeof GM !== 'undefined' && GM.xmlHttpRequest !== undefined);
 
