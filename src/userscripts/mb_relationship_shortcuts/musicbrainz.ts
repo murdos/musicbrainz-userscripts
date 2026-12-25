@@ -1,3 +1,5 @@
+import { MusicBrainzRequests } from '~/lib/musicbrainz-retry';
+
 const includes = {
     'release-group': 'release-group-rels+url-rels',
     release: 'release-rels+url-rels+discids',
@@ -40,6 +42,7 @@ const artistTabs = {
     works: 'work',
 } satisfies Record<string, ListEntityType>;
 const PAGE_SIZE = 100;
+const requests = new MusicBrainzRequests();
 
 export function getEntityList(url: URL): EntityList | undefined {
     const [, parentType, parentId, tab] = listPath.exec(url.pathname) ?? [];
@@ -57,11 +60,6 @@ export function getEntityList(url: URL): EntityList | undefined {
 
 export async function fetchEntities({ parentType, parentId, entityType, offset }: EntityList): Promise<Entity[]> {
     const url = `/ws/2/${entityType}?${parentType}=${parentId}&inc=${includes[entityType]}&limit=${PAGE_SIZE}&offset=${offset}`;
-    const response = await fetch(url, { headers: { Accept: 'application/json' } });
-    if (!response.ok) {
-        throw new Error(`MusicBrainz returned HTTP ${response.status}`);
-    }
-
-    const data = (await response.json()) as BrowseResponse;
+    const data = await requests.getJSON<BrowseResponse>(url);
     return data[`${entityType}s`] ?? [];
 }
