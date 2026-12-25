@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MB: Enhanced Cover Art Uploads (murdos fork)
 // @description  Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).
-// @version      2026.12.25.1
+// @version      2026.12.25.2
 // @author       ROpdebee
 // @license      MIT; https://opensource.org/licenses/MIT
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
@@ -4312,6 +4312,17 @@ SOFTWARE.
       return SEEDER_DISPATCH_MAP.get(url.hostname.replace(/^www\./, ''))?.find(seeder => seederSupportsURL(seeder, url));
     }
 
+    function insertStylesheet(css, elementId) {
+      elementId ??= `ROpdebee_${USERSCRIPT_ID}_css`;
+
+      // Skip if already inserted by other script
+      if (qsMaybe(`style#${elementId}`) !== null) return;
+      const cssElement = h("style", {
+        id: elementId
+      }, css);
+      document.head.insertAdjacentElement('beforeend', cssElement);
+    }
+
     async function getReleaseUrlARs(releaseId) {
       // TODO: Interacting with the ws/ endpoint should probably be factored out
       const response = await request.get(`https://musicbrainz.org/ws/2/release/${releaseId}?inc=url-rels&fmt=json`);
@@ -4349,34 +4360,47 @@ SOFTWARE.
       return metadata.relations?.map(relationship => relationship.release.id) ?? [];
     }
 
+    var css$2 = "@keyframes ROpdebee_provider_loading_spin{to{transform:rotate(360deg)}}.ROpdebee_provider_loading{float:left;margin:4px 7px 0 0;width:1.25rem;height:1.25rem;box-sizing:border-box;border:2px solid currentColor;border-right-color:rgba(0,0,0,0);border-radius:50%;animation:ROpdebee_provider_loading_spin .8s linear infinite}@media(prefers-reduced-motion: reduce){.ROpdebee_provider_loading{animation:none}}";
+
     const MusicBrainzSeeder = {
       supportedDomains: ['musicbrainz.org', 'beta.musicbrainz.org'],
       supportedRegexes: [/release\/[a-f\d-]{36}\/cover-art/],
       async insertSeedLinks() {
+        const buttonRow = document.querySelector('#content > .buttons');
+        const addCoverArtButton = buttonRow?.querySelector(':scope > a[href$="/add-cover-art"]');
+        if (!buttonRow || !addCoverArtButton) return;
         const mbid = /musicbrainz\.org\/release\/([a-f\d-]+)\//.exec(window.location.href)?.[1];
         assertHasValue(mbid);
-        const attachedURLs = await getURLsForRelease(mbid, {
-          excludeEnded: true,
-          excludeDuplicates: true
+        insertStylesheet(css$2);
+        const loadingIndicator = h("span", {
+          className: "ROpdebee_provider_loading",
+          role: "progressbar",
+          "aria-label": "Looking up cover art providers"
         });
-        const buttons = await Promise.all(attachedURLs.map(async url => {
-          const provider = getProvider(url);
-          if (!provider?.allowButtons) return;
-          const favicon = await provider.favicon;
-          const seedUrl = new SeedParameters([{
-            url
-          }]).createSeedURL(mbid, window.location.host);
-          return h("a", {
-            title: url.href,
-            href: seedUrl
-          }, h("img", {
-            src: favicon,
-            alt: provider.name
-          }), h("span", null, `Import from ${provider.name}`));
-        }));
-        const buttonRow = qs('#content > .buttons');
-        for (const button of filterNonNull(buttons)) {
-          buttonRow.append(button);
+        addCoverArtButton.after(loadingIndicator);
+        try {
+          const attachedURLs = await getURLsForRelease(mbid, {
+            excludeEnded: true,
+            excludeDuplicates: true
+          });
+          const buttons = await Promise.all(attachedURLs.map(async url => {
+            const provider = getProvider(url);
+            if (!provider?.allowButtons) return;
+            const favicon = await provider.favicon;
+            const seedUrl = new SeedParameters([{
+              url
+            }]).createSeedURL(mbid, window.location.host);
+            return h("a", {
+              title: url.href,
+              href: seedUrl
+            }, h("img", {
+              src: favicon,
+              alt: provider.name
+            }), h("span", null, `Import from ${provider.name}`));
+          }));
+          buttonRow.append(...filterNonNull(buttons));
+        } finally {
+          loadingIndicator.remove();
         }
       }
     };
@@ -5116,17 +5140,6 @@ SOFTWARE.
           maximisedUrlCandidates: await getMaximisedCandidates(image.url)
         };
       }
-    }
-
-    function insertStylesheet(css, elementId) {
-      elementId ??= `ROpdebee_${USERSCRIPT_ID}_css`;
-
-      // Skip if already inserted by other script
-      if (qsMaybe(`style#${elementId}`) !== null) return;
-      const cssElement = h("style", {
-        id: elementId
-      }, css);
-      document.head.insertAdjacentElement('beforeend', cssElement);
     }
 
     var css$1 = "#ROpdebee_log_container{margin:1.5rem auto;width:75%}#ROpdebee_log_container .msg{padding:.5rem .75rem;margin-bottom:.5rem;width:100%;display:block;border:1px solid;border-radius:4px;font-weight:500;overflow-wrap:break-word}#ROpdebee_log_container .msg.error{background-color:#f8d7da;color:#721c24;font-weight:600;border-color:#f5c6cb}#ROpdebee_log_container .msg.warning{background-color:#fff3cd;color:#856404;border-color:#ffeeba}#ROpdebee_log_container .msg.success{background-color:#d4edda;color:#155724;border-color:#c3e6cb}#ROpdebee_log_container .msg.info{background-color:#e2e3e5;color:#383d41;border-color:#d6d8db}";
