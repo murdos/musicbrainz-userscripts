@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MB: Enhanced Cover Art Uploads (murdos fork)
 // @description  Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).
-// @version      2026.12.25.4
+// @version      2026.12.25.5
 // @author       ROpdebee
 // @license      MIT; https://opensource.org/licenses/MIT
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
@@ -4321,56 +4321,186 @@ SOFTWARE.
       document.head.insertAdjacentElement('beforeend', cssElement);
     }
 
-    const MAX_TIMEOUT_MS = 2_147_483_647;
-    const MAX_RETRIES_WITHOUT_HEADER = 5;
-    function parseRetryAfterMs(header) {
-      if (!header) return undefined;
-      if (/^\d+$/.test(header)) {
-        const delayMs = Number(header) * 1000;
-        return Number.isFinite(delayMs) ? delayMs : undefined;
+    function getGmApi(name) {
+      // Tampermonkey may only inject granted APIs when the script references them directly.
+      const apis = {};
+      if (typeof GM !== 'undefined') {
+        apis.getValue = GM.getValue;
+        apis.setValue = GM.setValue;
+        apis.xmlHttpRequest = GM.xmlHttpRequest;
       }
+      if (!apis.getValue && typeof GM_getValue !== 'undefined') {
+        apis.getValue = GM_getValue;
+      }
+      if (!apis.setValue && typeof GM_setValue !== 'undefined') {
+        apis.setValue = GM_setValue;
+      }
+      if (!apis.xmlHttpRequest && typeof GM_xmlhttpRequest !== 'undefined') {
+        apis.xmlHttpRequest = GM_xmlhttpRequest;
+      }
+      return apis[name];
+    }
 
-      // HTTP dates start with a weekday. Avoid letting Date.parse interpret malformed numbers as dates.
-      const retryAt = /^[a-z]{3}/i.test(header) ? Date.parse(header) : NaN;
-      return Number.isNaN(retryAt) ? undefined : Math.max(0, retryAt - Date.now());
-    }
-    async function waitForRetry(delayMs) {
-      // Split waits that would overflow a browser timer.
-      while (delayMs > 0) {
-        const intervalMs = Math.min(delayMs, MAX_TIMEOUT_MS);
-        await new Promise(resolve => setTimeout(resolve, intervalMs));
-        delayMs -= intervalMs;
-      }
-    }
-    async function getReleaseUrlARs(releaseId) {
-      // TODO: Interacting with the ws/ endpoint should probably be factored out
-      const url = `https://musicbrainz.org/ws/2/release/${releaseId}?inc=url-rels&fmt=json`;
-      let retriesWithoutHeader = 0;
-      while (true) {
-        try {
-          const response = await request.get(url);
-          const metadata = await response.json();
-          return metadata.relations ?? /* istanbul ignore next: Likely won’t happen */[];
-        } catch (error) {
-          if (!(error instanceof HTTPResponseError) || error.statusCode !== 503) throw error;
-          const retryAfterMs = parseRetryAfterMs(error.response.headers.get('Retry-After'));
-          if (retryAfterMs !== undefined) {
-            await waitForRetry(retryAfterMs);
-            continue;
-          }
-          if (retriesWithoutHeader === MAX_RETRIES_WITHOUT_HEADER) throw error;
-          const backoffMs = 1000 * 2 ** retriesWithoutHeader;
-          retriesWithoutHeader++;
-          await waitForRetry(backoffMs);
+    function getRawHeader(rawHeaders, name) {
+      const expectedName = name.toLowerCase();
+      for (const line of rawHeaders.split(/\r?\n/)) {
+        const separator = line.indexOf(':');
+        if (separator >= 0 && line.slice(0, separator).trim().toLowerCase() === expectedName) {
+          return line.slice(separator + 1).trim();
         }
       }
+      return null;
     }
+    function requestJSON(url) {
+      const gmRequest = getGmApi('xmlHttpRequest');
+      if (!gmRequest) {
+        return fetch(url, {
+          headers: {
+            Accept: 'application/json'
+          }
+        }).then(response => ({
+          ok: response.ok,
+          status: response.status,
+          getHeader: name => response.headers?.get(name) ?? null,
+          json: () => response.json()
+        }));
+      }
+      return new Promise((resolve, reject) => {
+        gmRequest({
+          method: 'GET',
+          url,
+          headers: {
+            Accept: 'application/json'
+          },
+          responseType: 'json',
+          onload: response => {
+            resolve({
+              ok: response.status >= 200 && response.status < 300,
+              status: response.status,
+              getHeader: name => getRawHeader(response.responseHeaders, name),
+              json: () => Promise.resolve(response.response ?? JSON.parse(response.responseText))
+            });
+          },
+          onerror: () => reject(new Error('Network request failed'))
+        });
+      });
+    }
+    function getRetryDelayMs(response) {
+      const retryAfter = response.getHeader('retry-after');
+      if (retryAfter) {
+        const seconds = Number(retryAfter);
+        const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
+        if (Number.isFinite(delay) && delay >= 0) return delay;
+      }
+      const resetSeconds = Number(response.getHeader('x-ratelimit-reset'));
+      if (!Number.isFinite(resetSeconds) || resetSeconds <= 0) return undefined;
+      const serverDate = Date.parse(response.getHeader('date') ?? '');
+      const referenceTime = Number.isFinite(serverDate) ? serverDate : Date.now();
+      return Math.max(0, resetSeconds * 1000 - referenceTime);
+    }
+    class MusicBrainzRequests {
+      pendingRequests = [];
+      requestTimer;
+      requestInFlight = false;
+      nextRequestAt = 0;
+      rateLimitResetAt = 0;
+      consecutiveRequestFailures = 0;
+
+      /**
+       * Queues a JSON GET and retries server and network failures within five minutes.
+       * Retries pause the whole queue when MusicBrainz signals that it is rate-limiting requests.
+       */
+      getJSON(url, notFoundValue) {
+        const retryDeadline = Date.now() + 5 * 60 * 1000;
+        return new Promise((resolve, reject) => {
+          const retry = (error, serverDelayMs = 0) => {
+            const retryDelayMs = this.recordRequestFailure(serverDelayMs);
+            if (Date.now() + retryDelayMs <= retryDeadline) {
+              setTimeout(() => this.scheduleRequest(doRequest, true), retryDelayMs);
+            } else {
+              reject(error);
+            }
+          };
+          const doRequest = async () => {
+            let response;
+            try {
+              response = await requestJSON(url);
+            } catch (error) {
+              // Extension throttling and ordinary network failures both arrive without an HTTP status.
+              retry(error);
+              return;
+            }
+            const serverDelayMs = getRetryDelayMs(response) ?? 0;
+            if (!response.ok) {
+              const error = new Error(`MusicBrainz returned HTTP ${response.status}`);
+              if (response.status >= 500 && response.status < 600) {
+                retry(error, serverDelayMs);
+              } else {
+                this.consecutiveRequestFailures = 0;
+                if (response.status === 404 && notFoundValue !== undefined) {
+                  resolve(notFoundValue);
+                } else {
+                  reject(error);
+                }
+              }
+              return;
+            }
+            this.consecutiveRequestFailures = 0;
+            if (response.getHeader('x-ratelimit-remaining') === '0') this.pauseRequests(serverDelayMs);
+            try {
+              resolve(await response.json());
+            } catch (error) {
+              reject(error);
+            }
+          };
+          this.scheduleRequest(doRequest);
+        });
+      }
+      scheduleRequest(request, priority = false) {
+        if (priority) this.pendingRequests.unshift(request);else this.pendingRequests.push(request);
+        this.runNextRequest();
+      }
+      recordRequestFailure(serverDelayMs) {
+        this.consecutiveRequestFailures += 1;
+        const retryDelayMs = Math.max(serverDelayMs, Math.min(30_000, 1000 * 2 ** (this.consecutiveRequestFailures - 1)));
+        this.pauseRequests(retryDelayMs);
+        return retryDelayMs;
+      }
+      pauseRequests(delayMs) {
+        this.rateLimitResetAt = Math.max(this.rateLimitResetAt, Date.now() + delayMs);
+      }
+      runNextRequest() {
+        if (this.requestTimer || this.requestInFlight || this.pendingRequests.length === 0) return;
+        const now = Date.now();
+        const runAt = Math.max(now, this.nextRequestAt, this.rateLimitResetAt);
+        const delay = runAt - now;
+        if (delay > 0) {
+          this.requestTimer = setTimeout(() => {
+            this.requestTimer = undefined;
+            this.runNextRequest();
+          }, Math.min(delay, 2_147_483_647));
+          return;
+        }
+        const request = this.pendingRequests.shift();
+        this.nextRequestAt = now + 1000;
+        this.requestInFlight = true;
+        void Promise.resolve().then(request).catch(() => undefined).finally(() => {
+          this.requestInFlight = false;
+          this.runNextRequest();
+        });
+      }
+    }
+
+    const requests = new MusicBrainzRequests();
     async function getURLsForRelease(releaseId, options) {
       const {
         excludeEnded,
         excludeDuplicates
       } = options ?? {};
-      let urlARs = await getReleaseUrlARs(releaseId);
+      const endpoint = `https://musicbrainz.org/ws/2/release/${releaseId}?inc=url-rels&fmt=json`;
+      let {
+        relations: urlARs = []
+      } = await requests.getJSON(endpoint);
       if (excludeEnded) {
         urlARs = urlARs.filter(ar => !ar.ended);
       }
@@ -4389,11 +4519,11 @@ SOFTWARE.
       });
     }
     async function getReleaseIDsForURL(url) {
-      const response = await request.get(`https://musicbrainz.org/ws/2/url?resource=${encodeURIComponent(url)}&inc=release-rels&fmt=json`, {
-        throwForStatus: false
-      });
-      const metadata = await response.json();
-      return metadata.relations?.map(relationship => relationship.release.id) ?? [];
+      const endpoint = `https://musicbrainz.org/ws/2/url?resource=${encodeURIComponent(url)}&inc=release-rels&fmt=json`;
+      const {
+        relations = []
+      } = await requests.getJSON(endpoint, {});
+      return relations.map(relationship => relationship.release.id);
     }
 
     function getSidebarURLs() {
