@@ -18,7 +18,6 @@
 - [Import Naxos Music Library releases to MusicBrainz](#naxos_library_importer)
 - [Import Qobuz releases to MusicBrainz](#qobuz_importer)
 - [Import Takealot releases to MusicBrainz](#takealot_importer)
-- [Import VGMdb releases into MusicBrainz](#vgmdb_importer)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Display CAA image dimensions (murdos fork)](#mb_caa_dimensions)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Enhanced Cover Art Uploads (murdos fork)](#mb_enhanced_cover_art_uploads)
 - [MusicBrainz: 1200px CAA](#mb_1200px_caa)
@@ -157,13 +156,6 @@ Add a button to import https://www.takealot.com/ releases to MusicBrainz via API
 
 [![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/master/takealot_importer.user.js)
 [![Install](assets/buttons/button-install.svg)](https://raw.github.com/murdos/musicbrainz-userscripts/master/takealot_importer.user.js)
-
-## <a name="vgmdb_importer"></a> Import VGMdb releases into MusicBrainz
-
-One-click importing of releases from vgmdb.net into MusicBrainz. **⚠️ Currently broken:** The VGMdb API is unavailable (returns 503). The script displays a notice to users and links to [VGMdb's BlueSky](https://bsky.app/profile/vgmdb.net/post/3lcvclcpny22d) for status updates.
-
-[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/master/vgmdb_importer.user.js)
-[![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/vgmdb_importer.user.js)
 
 ## <a name="mb_caa_dimensions"></a> <img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Display CAA image dimensions (murdos fork)
 
