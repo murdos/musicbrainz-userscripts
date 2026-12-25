@@ -1,6 +1,6 @@
 # MusicBrainz UserScripts
 
-- [Display shortcut for relationships on MusicBrainz](#mb_relationship_shortcuts)
+- [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Display shortcut for relationships on MusicBrainz](#mb_relationship_shortcuts)
 - [Import Bandcamp releases to MusicBrainz](#bandcamp_importer)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Import Beatport releases to MusicBrainz](#beatport_importer)
 - [Import Boomkat releases to Musicbrainz](#boomkat_importer)
@@ -32,12 +32,12 @@
 - [Musicbrainz UI enhancements](#mb_ui_enhancements)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Smartlink importer](#smartlink_importer)
 
-## <a name="mb_relationship_shortcuts"></a> Display shortcut for relationships on MusicBrainz
+## <a name="mb_relationship_shortcuts"></a> <img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Display shortcut for relationships on MusicBrainz
 
-Display icon shortcut for relationships of release-group, release, recording and work: e.g. Amazon, Discogs, Wikipedia, ... links. This allows to access some relationships without opening the entity page.
+Display icon shortcuts for release group, release, recording and work relationships so you can open links to sites such as Amazon, Discogs and Wikipedia directly from entity lists.
 
-[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/master/mb_relationship_shortcuts.user.js)
-[![Install](assets/buttons/button-install.svg)](https://raw.github.com/murdos/musicbrainz-userscripts/master/mb_relationship_shortcuts.user.js)
+[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/dist/mb_relationship_shortcuts.user.js)
+[![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_relationship_shortcuts.user.js)
 
 ## <a name="bandcamp_importer"></a> Import Bandcamp releases to MusicBrainz
 

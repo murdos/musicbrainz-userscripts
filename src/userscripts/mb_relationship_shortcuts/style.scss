@@ -1,0 +1,47 @@
+td.relationships span.favicon {
+    display: inline-block;
+    width: 16px;
+    height: 16px;
+    vertical-align: middle;
+    margin: 2px;
+}
+td.relationships span.favicon.ended {
+    opacity: 25%; /* make ended rels less visible */
+}
+
+/* additional custom favicons which are not shipped by MBS */
+.hdtracks-favicon {
+    background-image: url(https://www.hdtracks.com/favicon.ico);
+    background-size: 16px;
+}
+
+.sonymusic-favicon {
+    background-image: url(https://www.sonymusic.co.jp/favicon.ico);
+    background-size: 16px;
+}
+
+.dlsite-favicon {
+    background-image: url(https://www.dlsite.com/images/web/common/favicon.ico);
+    background-size: 16px;
+}
+
+.jvcmusic-favicon {
+    background-image: url(https://www.jvcmusic.co.jp/favicon.ico);
+    background-size: 16px;
+}
+
+.creativecommons-favicon {
+    background-image: url(https://creativecommons.org/favicon.ico);
+}
+
+.lyrics-favicon {
+    /* archived version, originally from http://www.nomy.nu/img/lyrics-icon.gif */
+    background-image: url(data:image/gif;base64,R0lGODlhEQARALMAAAAAAP////z8/Onp6dzc3KmpqaGhoZGRkYyMjHx8fP///wAAAAAAAAAAAAAAAAAAACH5BAEAAAoALAAAAAARABEAAARNUBCUqr0JEVnI+GA4EJ0WnGiKTskQGEcsy0YwVK6q2/g7/7Vba6cTumA/Gm9ITBl9yViw10Q9kdEps7o8RqU8EzcwIXlEIrOEgsFoBBEAOw==);
+}
+.mediafire-favicon {
+    background-image: url(https://www.mediafire.com/favicon.ico);
+}
+.steam-favicon {
+    background-image: url(https://store.steampowered.com/favicon.ico);
+    background-size: 16px;
+}

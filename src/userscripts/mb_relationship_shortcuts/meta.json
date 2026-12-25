@@ -1,0 +1,13 @@
+{
+    "name": "Display shortcut for relationships on MusicBrainz",
+    "description": "Display icon shortcuts for release group, release, recording and work relationships so you can open links to sites such as Amazon, Discogs and Wikipedia directly from entity lists.",
+    "version": "2026.8.7.3",
+    "author": "Aurelien Mino <aurelien.mino@gmail.com>",
+    "license": "GPL (http://www.gnu.org/copyleft/gpl.html)",
+    "namespace": "https://github.com/murdos/musicbrainz-userscripts",
+    "downloadURL": "https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_relationship_shortcuts.user.js",
+    "updateURL": "https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_relationship_shortcuts.user.js",
+    "match": ["*://*.musicbrainz.org/artist/*", "*://*.musicbrainz.org/release-group/*", "*://*.musicbrainz.org/label/*"],
+    "exclude": ["*/artist/*/recordings*", "*/edit"],
+    "grant": ["none"]
+}
