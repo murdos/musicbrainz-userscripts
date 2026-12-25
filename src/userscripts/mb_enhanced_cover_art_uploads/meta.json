@@ -1,7 +1,7 @@
 {
     "name": "MB: Enhanced Cover Art Uploads (murdos fork)",
     "description": "Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).",
-    "version": "2026.12.25.3",
+    "version": "2026.12.25.4",
     "author": "ROpdebee",
     "namespace": "https://github.com/murdos/musicbrainz-userscripts",
     "license": "MIT; https://opensource.org/licenses/MIT",
