@@ -1,0 +1,21 @@
+@keyframes ROpdebee_provider_loading_spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.ROpdebee_provider_loading {
+    float: left;
+    margin: 4px 7px 0 0;
+    width: 1.25rem;
+    height: 1.25rem;
+    box-sizing: border-box;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: ROpdebee_provider_loading_spin 0.8s linear infinite;
+
+    @media (prefers-reduced-motion: reduce) {
+        animation: none;
+    }
+}
