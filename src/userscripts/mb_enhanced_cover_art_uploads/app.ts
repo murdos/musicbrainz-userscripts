@@ -12,10 +12,9 @@ import { CoverArtDownloader } from '~/userscripts/mb_enhanced_cover_art_uploads/
 import { CoverArtResolver } from '~/userscripts/mb_enhanced_cover_art_uploads/images/resolve';
 import { GuiSink } from '~/userscripts/mb_enhanced_cover_art_uploads/lib/logging/gui-sink';
 import { EditNote } from '~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/edit-note';
-import { getURLsForRelease } from '~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/urls';
+import { renderReleaseProviderLinks } from '~/userscripts/mb_enhanced_cover_art_uploads/lib/MB/provider-links';
 import { ObservableSemaphore } from '~/userscripts/mb_enhanced_cover_art_uploads/lib/util/observable';
 import type { CoverArtProvider } from '~/userscripts/mb_enhanced_cover_art_uploads/providers/base';
-import { getProvider } from '~/userscripts/mb_enhanced_cover_art_uploads/providers/index';
 import { getMaximisedImageInfo } from '~/userscripts/mb_enhanced_cover_art_uploads/seeding/dimensions';
 import { SeedParameters } from '~/userscripts/mb_enhanced_cover_art_uploads/seeding/parameters';
 import type { InputForm } from '~/userscripts/mb_enhanced_cover_art_uploads/ui/main';
@@ -166,13 +165,6 @@ class ReleaseApp extends App {
     public override async addImportButtons(): Promise<void> {
         const mbid = /musicbrainz\.org\/release\/([a-f\d-]+)\//.exec(window.location.href)?.[1];
         assertHasValue(mbid);
-        const attachedURLs = await getURLsForRelease(mbid, {
-            excludeEnded: true,
-            excludeDuplicates: true,
-        });
-        const supportedURLs = attachedURLs.filter(url => getProvider(url)?.allowButtons);
-
-        if (supportedURLs.length === 0) return;
 
         // Helper to ensure we don't silently ignore promise rejections in
         // `this.processURL`, as the callback given to `ui.addImportButton`
@@ -187,24 +179,19 @@ class ReleaseApp extends App {
             );
         };
 
-        const providers = supportedURLs
-            .map(url => {
-                const provider = getProvider(url);
-                assertHasValue(provider);
-                return { url, provider };
-            })
-            .sort((a, b) => a.provider.name.localeCompare(b.provider.name));
-
-        await Promise.all(
-            providers.map(({ url, provider }) =>
-                this.ui.addImportButton({
-                    provider,
-                    url: url.href,
-                    onClick: syncProcessURL.bind(this, url),
-                    getInfo: this.prefetchCoverArtInfo.bind(this, url),
-                }),
-            ),
-        );
+        await renderReleaseProviderLinks(mbid, async links => {
+            links.sort((a, b) => a.provider.name.localeCompare(b.provider.name));
+            await Promise.all(
+                links.map(({ url, provider }) =>
+                    this.ui.addImportButton({
+                        provider,
+                        url: url.href,
+                        onClick: syncProcessURL.bind(this, url),
+                        getInfo: this.prefetchCoverArtInfo.bind(this, url),
+                    }),
+                ),
+            );
+        });
     }
 }
 
