@@ -11,6 +11,8 @@ import { CONFIG } from '~/userscripts/mb_enhanced_cover_art_uploads/config';
 import type { CoverArtDownloaderHooks } from '~/userscripts/mb_enhanced_cover_art_uploads/images/download';
 import type { ConfigProperty } from '~/userscripts/mb_enhanced_cover_art_uploads/lib/config';
 
+import { createProviderIcon } from './provider-icon';
+
 import css from './main.scss';
 
 const INPUT_PLACEHOLDER_TEXT = 'or paste one or more URLs here';
@@ -284,7 +286,6 @@ export abstract class InputForm implements CoverArtDownloaderHooks {
 
     public async addImportButton(handle: ProviderHandle): Promise<void> {
         const { provider, url } = handle;
-        const favicon = await provider.favicon;
         const button = (
             <button
                 type="button"
@@ -294,7 +295,7 @@ export abstract class InputForm implements CoverArtDownloaderHooks {
                     handle.onClick();
                 }}
             >
-                <img src={favicon} alt={provider.name} />
+                {createProviderIcon(provider)}
                 <span className="provider-title">{`Import from ${provider.name}`}</span>
                 <span className="provider-metadata hidden content-loading"></span>
             </button>
