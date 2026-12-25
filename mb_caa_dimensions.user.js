@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MB: Display CAA image dimensions (murdos fork)
 // @description  Displays the dimensions and size of images in the cover art archive. Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).
-// @version      2026.2.19.2
+// @version      2026.12.25.1
 // @author       ROpdebee
 // @license      MIT; https://opensource.org/licenses/MIT
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
@@ -2269,7 +2269,7 @@ SOFTWARE.
       }
     };
 
-    var css = "div.thumb-position{height:auto;display:flex;flex-direction:column}.image-position{display:flex;flex-direction:row;flex-wrap:wrap}div.thumb-position>div:last-of-type::before{margin-bottom:auto}div.thumb-position>div:last-of-type{margin-top:auto;padding-top:5px}div.thumb-position img{display:block;margin:auto}span.cover-art-image,span.artwork-image{display:inline-block}span.ROpdebee_dimensions,span.ROpdebee_fileInfo{display:block}a.artwork-image span.ROpdebee_dimensions,a.artwork-image span.ROpdebee_fileInfo,a.artwork-pdf span.ROpdebee_dimensions,a.artwork-pdf span.ROpdebee_fileInfo{text-align:center}td.edit-cover-art span.ROpdebee_dimensions,td.edit-cover-art span.ROpdebee_fileInfo,td.edit-event-art span.ROpdebee_dimensions,td.edit-event-art span.ROpdebee_fileInfo{max-width:250px}div.thumb-position span.ROpdebee_dimensions,div.thumb-position span.ROpdebee_fileInfo{text-align:center;font-size:smaller}div.thumb-position span.ROpdebee_dimensions{padding-top:.5em}div.thumb-position span.ROpdebee_fileInfo{padding-bottom:.5em}img.uploader-preview-column>span.ROpdebee_dimensions{display:inline}.artwork-cont a.unavailable{color:gray;text-decoration:line-through}";
+    var css = "div.thumb-position{height:auto;display:flex;flex-direction:column}.image-position{display:flex;flex-direction:row;flex-wrap:wrap}div.thumb-position>div:last-of-type::before{margin-bottom:auto}div.thumb-position>div:last-of-type{margin-top:auto;padding-top:5px}div.thumb-position img{display:block;margin:auto}#sidebar .cover-art.present{min-height:244px}span.cover-art-image,span.artwork-image{display:inline-block}span.ROpdebee_dimensions,span.ROpdebee_fileInfo{display:block}a.artwork-image span.ROpdebee_dimensions,a.artwork-image span.ROpdebee_fileInfo,a.artwork-pdf span.ROpdebee_dimensions,a.artwork-pdf span.ROpdebee_fileInfo{text-align:center}td.edit-cover-art span.ROpdebee_dimensions,td.edit-cover-art span.ROpdebee_fileInfo,td.edit-event-art span.ROpdebee_dimensions,td.edit-event-art span.ROpdebee_fileInfo{max-width:250px}div.thumb-position span.ROpdebee_dimensions,div.thumb-position span.ROpdebee_fileInfo{text-align:center;font-size:smaller}div.thumb-position span.ROpdebee_dimensions{padding-top:.5em}div.thumb-position span.ROpdebee_fileInfo{padding-bottom:.5em}img.uploader-preview-column>span.ROpdebee_dimensions{display:inline}.artwork-cont a.unavailable{color:gray;text-decoration:line-through}";
 
     var CHANGELOG_URL = "https://github.com/ROpdebee/mb-userscripts/blob/dist/mb_caa_dimensions.changelog.md";
 
