@@ -1,7 +1,7 @@
 {
     "name": "MB: Display CAA image dimensions (murdos fork)",
     "description": "Displays the dimensions and size of images in the cover art archive. Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).",
-    "version": "2026.12.25.1",
+    "version": "2026.12.25.2",
     "author": "ROpdebee",
     "namespace": "https://github.com/murdos/musicbrainz-userscripts",
     "license": "MIT; https://opensource.org/licenses/MIT",
