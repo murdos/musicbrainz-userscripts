@@ -19,6 +19,8 @@
 - [Import Qobuz releases to MusicBrainz](#qobuz_importer)
 - [Import Takealot releases to MusicBrainz](#takealot_importer)
 - [Import VGMdb releases into MusicBrainz](#vgmdb_importer)
+- [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Display CAA image dimensions (murdos fork)](#mb_caa_dimensions)
+- [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Enhanced Cover Art Uploads (murdos fork)](#mb_enhanced_cover_art_uploads)
 - [MusicBrainz: 1200px CAA](#mb_1200px_caa)
 - [MusicBrainz: Add recording edit links to instrument pages](#edit-instrument-recordings-links)
 - [MusicBrainz: Batch-add "performance of" relationships](#batch-add-recording-relationships)
@@ -162,6 +164,20 @@ One-click importing of releases from vgmdb.net into MusicBrainz. **⚠️ Curren
 
 [![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/master/vgmdb_importer.user.js)
 [![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/vgmdb_importer.user.js)
+
+## <a name="mb_caa_dimensions"></a> <img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Display CAA image dimensions (murdos fork)
+
+Displays the dimensions and size of images in the cover art archive. Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee). [Original source at `9e543935`](https://github.com/ROpdebee/mb-userscripts/tree/9e543935fb45d992d7035715b0916f27b7bda2fb/src/mb_caa_dimensions)
+
+[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/dist/mb_caa_dimensions.user.js)
+[![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_caa_dimensions.user.js)
+
+## <a name="mb_enhanced_cover_art_uploads"></a> <img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Enhanced Cover Art Uploads (murdos fork)
+
+Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee). [Original source at `9e543935`](https://github.com/ROpdebee/mb-userscripts/tree/9e543935fb45d992d7035715b0916f27b7bda2fb/src/mb_enhanced_cover_art_uploads)
+
+[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/dist/mb_enhanced_cover_art_uploads.user.js)
+[![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_enhanced_cover_art_uploads.user.js)
 
 ## <a name="mb_1200px_caa"></a> MusicBrainz: 1200px CAA
 

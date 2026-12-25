@@ -3,7 +3,8 @@
         "target": "es2025",
         "module": "esnext",
         "moduleResolution": "bundler",
-        "lib": ["ES2025", "DOM"],
+        "lib": ["ES2025", "DOM", "DOM.Iterable"],
+        "jsx": "preserve",
         "allowJs": true,
         "checkJs": false,
         "declaration": false,
@@ -30,7 +31,7 @@
         "paths": {
             "~/*": ["./src/*"]
         },
-        "types": ["node", "tampermonkey"]
+        "types": ["node", "tampermonkey", "dom-chef"]
     },
     "include": ["src/**/*", "tests/**/*", "tools/**/*", "oxfmt.config.ts", "oxlint.config.ts", "vitest.config.ts"],
     "typeRoots": ["node_modules/@types", "src/types"],

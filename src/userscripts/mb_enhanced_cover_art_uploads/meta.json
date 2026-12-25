@@ -1,0 +1,82 @@
+{
+    "name": "MB: Enhanced Cover Art Uploads (murdos fork)",
+    "description": "Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).",
+    "version": "2026.10.17",
+    "author": "ROpdebee",
+    "namespace": "https://github.com/murdos/musicbrainz-userscripts",
+    "license": "MIT; https://opensource.org/licenses/MIT",
+    "downloadURL": "https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_enhanced_cover_art_uploads.user.js",
+    "updateURL": "https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_enhanced_cover_art_uploads.user.js",
+    "homepageURL": "https://github.com/murdos/musicbrainz-userscripts",
+    "supportURL": "https://github.com/murdos/musicbrainz-userscripts/issues",
+    "licenseFile": "lib/cover-art/LICENSE",
+    "runAt": "document-end",
+    "match": [
+        "*://*.musicbrainz.org/release/*/add-cover-art",
+        "*://*.musicbrainz.org/release/*/add-cover-art?*",
+        "*://*.musicbrainz.org/release/*/cover-art",
+        "*://*.musicbrainz.org/event/*/add-event-art",
+        "*://*.musicbrainz.org/event/*/add-event-art?*",
+        "*://atisket.pulsewidth.org.uk/*",
+        "*://etc.marlonob.info/atisket/*",
+        "*://harmony.pulsewidth.org.uk/release/actions?*",
+        "*://harmony.mybrainz.dev/release/actions?*",
+        "*://vgmdb.net/album/*"
+    ],
+    "exclude": ["*://atisket.pulsewidth.org.uk/"],
+    "require": ["https://github.com/qsniyg/maxurl/blob/045102cc7c5ac821254eadc52970343ddd04f036/userscript.user.js?raw=true"],
+    "resource": ["amazonFavicon https://www.amazon.com/favicon.ico"],
+    "grant": [
+        "GM_xmlhttpRequest",
+        "GM.xmlHttpRequest",
+        "GM_getResourceURL",
+        "GM.getResourceUrl",
+        "GM.getResourceURL",
+        "GM_getValue",
+        "GM.getValue",
+        "GM_setValue",
+        "GM.setValue",
+        "GM_deleteValue",
+        "GM.deleteValue"
+    ],
+    "connect": ["*"],
+    "changelogURL": "https://github.com/ROpdebee/mb-userscripts/blob/dist/mb_enhanced_cover_art_uploads.changelog.md",
+    "featureHistory": [
+        {
+            "versionAdded": "2026.8.1",
+            "description": "support harmony.mybrainz.dev"
+        },
+        {
+            "versionAdded": "2026.2.21",
+            "description": "support URL input on event art upload pages"
+        },
+        {
+            "versionAdded": "2026.2.19",
+            "description": "search multiple Tidal countries for release (needs to be enabled in config)"
+        },
+        {
+            "versionAdded": "2026.2.18",
+            "description": "prefetch cover art metadata"
+        },
+        {
+            "versionAdded": "2025.5.12.2",
+            "description": "add Metal Archives provider"
+        },
+        {
+            "versionAdded": "2025.5.12",
+            "description": "add MusicCircle provider"
+        },
+        {
+            "versionAdded": "2025.5.9",
+            "description": "add Free Music Archive provider"
+        },
+        {
+            "versionAdded": "2025.5.8",
+            "description": "configuration options"
+        },
+        {
+            "versionAdded": "2025.3.10",
+            "description": "Display image dimensions and seed release URLs from Harmony"
+        }
+    ]
+}
