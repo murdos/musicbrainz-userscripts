@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         MB: Enhanced Cover Art Uploads (murdos fork)
 // @description  Enhance the cover art uploader! Upload directly from a URL, automatically import covers from Discogs/Spotify/Apple Music/..., automatically retrieve the largest version, and more! Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).
-// @version      2026.12.25.3
+// @version      2026.12.25.4
 // @author       ROpdebee
 // @license      MIT; https://opensource.org/licenses/MIT
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
@@ -4396,6 +4396,54 @@ SOFTWARE.
       return metadata.relations?.map(relationship => relationship.release.id) ?? [];
     }
 
+    function getSidebarURLs() {
+      const urls = [];
+      for (const link of document.querySelectorAll('#sidebar ul.external_links a[href]')) {
+        try {
+          urls.push(new URL(link.href));
+        } catch {
+          // Ignore malformed links in the sidebar.
+        }
+      }
+      return urls;
+    }
+    async function renderReleaseProviderLinks(releaseId, render) {
+      const seen = new Set();
+      const collect = urls => {
+        const links = [];
+        for (const url of urls) {
+          if (url.protocol !== 'http:' && url.protocol !== 'https:') continue;
+
+          // MusicBrainz renders some URLs without a scheme in the sidebar.
+          const key = url.href.replace(/^https?:/, '');
+          if (seen.has(key)) continue;
+          const provider = getProvider(url);
+          if (!provider?.allowButtons) continue;
+          seen.add(key);
+          links.push({
+            url,
+            provider
+          });
+        }
+        return links;
+      };
+      const apiURLs = getURLsForRelease(releaseId, {
+        excludeEnded: true,
+        excludeDuplicates: true
+      });
+      const sidebarButtons = Promise.resolve().then(() => render(collect(getSidebarURLs())));
+      const [, attachedURLs] = await Promise.all([sidebarButtons, apiURLs]);
+      await render(collect(attachedURLs));
+    }
+
+    function createProviderIcon(provider) {
+      const icon = h("img", {
+        alt: provider.name
+      });
+      void Promise.resolve().then(() => provider.favicon).then(favicon => icon.setAttribute('src', favicon)).catch(error => LOGGER.warn(`Failed to load the ${provider.name} icon`, error));
+      return icon;
+    }
+
     var css$2 = "@keyframes ROpdebee_provider_loading_spin{to{transform:rotate(360deg)}}.ROpdebee_provider_loading{float:left;margin:4px 7px 0 0;width:1.25rem;height:1.25rem;box-sizing:border-box;border:2px solid currentColor;border-right-color:rgba(0,0,0,0);border-radius:50%;animation:ROpdebee_provider_loading_spin .8s linear infinite}@media(prefers-reduced-motion: reduce){.ROpdebee_provider_loading{animation:none}}";
 
     const MusicBrainzSeeder = {
@@ -4415,26 +4463,23 @@ SOFTWARE.
         });
         addCoverArtButton.after(loadingIndicator);
         try {
-          const attachedURLs = await getURLsForRelease(mbid, {
-            excludeEnded: true,
-            excludeDuplicates: true
+          await renderReleaseProviderLinks(mbid, links => {
+            if (links.length === 0) return;
+            const buttons = links.map(({
+              url,
+              provider
+            }) => {
+              const seedUrl = new SeedParameters([{
+                url
+              }]).createSeedURL(mbid, window.location.host);
+              return h("a", {
+                title: url.href,
+                href: seedUrl
+              }, createProviderIcon(provider), h("span", null, `Import from ${provider.name}`));
+            });
+            buttonRow.append(...buttons);
+            if (loadingIndicator.parentElement === buttonRow) buttonRow.append(loadingIndicator);
           });
-          const buttons = await Promise.all(attachedURLs.map(async url => {
-            const provider = getProvider(url);
-            if (!provider?.allowButtons) return;
-            const favicon = await provider.favicon;
-            const seedUrl = new SeedParameters([{
-              url
-            }]).createSeedURL(mbid, window.location.host);
-            return h("a", {
-              title: url.href,
-              href: seedUrl
-            }, h("img", {
-              src: favicon,
-              alt: provider.name
-            }), h("span", null, `Import from ${provider.name}`));
-          }));
-          buttonRow.append(...filterNonNull(buttons));
         } finally {
           loadingIndicator.remove();
         }
@@ -5623,7 +5668,6 @@ SOFTWARE.
           provider,
           url
         } = handle;
-        const favicon = await provider.favicon;
         const button = h("button", {
           type: "button",
           title: url,
@@ -5631,10 +5675,7 @@ SOFTWARE.
             event_.preventDefault();
             handle.onClick();
           }
-        }, h("img", {
-          src: favicon,
-          alt: provider.name
-        }), h("span", {
+        }, createProviderIcon(provider), h("span", {
           className: "provider-title"
         }, `Import from ${provider.name}`), h("span", {
           className: "provider-metadata hidden content-loading"
@@ -5838,12 +5879,6 @@ SOFTWARE.
       async addImportButtons() {
         const mbid = /musicbrainz\.org\/release\/([a-f\d-]+)\//.exec(window.location.href)?.[1];
         assertHasValue(mbid);
-        const attachedURLs = await getURLsForRelease(mbid, {
-          excludeEnded: true,
-          excludeDuplicates: true
-        });
-        const supportedURLs = attachedURLs.filter(url => getProvider(url)?.allowButtons);
-        if (supportedURLs.length === 0) return;
 
         // Helper to ensure we don't silently ignore promise rejections in
         // `this.processURL`, as the callback given to `ui.addImportButton`
@@ -5854,23 +5889,18 @@ SOFTWARE.
             LOGGER.error(`Failed to process URL ${url.href}`, error);
           }), this.clearLogLater.bind(this));
         };
-        const providers = supportedURLs.map(url => {
-          const provider = getProvider(url);
-          assertHasValue(provider);
-          return {
+        await renderReleaseProviderLinks(mbid, async links => {
+          links.sort((a, b) => a.provider.name.localeCompare(b.provider.name));
+          await Promise.all(links.map(({
             url,
             provider
-          };
-        }).sort((a, b) => a.provider.name.localeCompare(b.provider.name));
-        await Promise.all(providers.map(({
-          url,
-          provider
-        }) => this.ui.addImportButton({
-          provider,
-          url: url.href,
-          onClick: syncProcessURL.bind(this, url),
-          getInfo: this.prefetchCoverArtInfo.bind(this, url)
-        })));
+          }) => this.ui.addImportButton({
+            provider,
+            url: url.href,
+            onClick: syncProcessURL.bind(this, url),
+            getInfo: this.prefetchCoverArtInfo.bind(this, url)
+          })));
+        });
       }
     }
     class EventApp extends App {
