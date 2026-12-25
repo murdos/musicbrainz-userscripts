@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Mirlo releases to MusicBrainz
 // @description  One-click importing of releases from mirlo.space into MusicBrainz
-// @version      2026.12.07.1
+// @version      2026.12.25.1
 // @author       Raman Sinclair
 // @namespace    https://github.com/murdos/musicbrainz-userscripts/
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mirlo_importer.user.js
@@ -849,9 +849,6 @@
       return apis[name];
     }
 
-    // Class MBLinks : query MusicBrainz for urls and display links for matching urls
-    // The main method is searchAndDisplayMbLinks()
-
     function getRawHeader(rawHeaders, name) {
       const expectedName = name.toLowerCase();
       for (const line of rawHeaders.split(/\r?\n/)) {
@@ -909,6 +906,102 @@
       const referenceTime = Number.isFinite(serverDate) ? serverDate : Date.now();
       return Math.max(0, resetSeconds * 1000 - referenceTime);
     }
+    class MusicBrainzRequests {
+      pendingRequests = [];
+      requestTimer;
+      requestInFlight = false;
+      nextRequestAt = 0;
+      rateLimitResetAt = 0;
+      consecutiveRequestFailures = 0;
+
+      /**
+       * Queues a JSON GET and retries server and network failures within five minutes.
+       * Retries pause the whole queue when MusicBrainz signals that it is rate-limiting requests.
+       */
+      getJSON(url, notFoundValue) {
+        const retryDeadline = Date.now() + 5 * 60 * 1000;
+        return new Promise((resolve, reject) => {
+          const retry = (error, serverDelayMs = 0) => {
+            const retryDelayMs = this.recordRequestFailure(serverDelayMs);
+            if (Date.now() + retryDelayMs <= retryDeadline) {
+              setTimeout(() => this.scheduleRequest(doRequest, true), retryDelayMs);
+            } else {
+              reject(error);
+            }
+          };
+          const doRequest = async () => {
+            let response;
+            try {
+              response = await requestJSON(url);
+            } catch (error) {
+              // Extension throttling and ordinary network failures both arrive without an HTTP status.
+              retry(error);
+              return;
+            }
+            const serverDelayMs = getRetryDelayMs(response) ?? 0;
+            if (!response.ok) {
+              const error = new Error(`MusicBrainz returned HTTP ${response.status}`);
+              if (response.status >= 500 && response.status < 600) {
+                retry(error, serverDelayMs);
+              } else {
+                this.consecutiveRequestFailures = 0;
+                if (response.status === 404 && notFoundValue !== undefined) {
+                  resolve(notFoundValue);
+                } else {
+                  reject(error);
+                }
+              }
+              return;
+            }
+            this.consecutiveRequestFailures = 0;
+            if (response.getHeader('x-ratelimit-remaining') === '0') this.pauseRequests(serverDelayMs);
+            try {
+              resolve(await response.json());
+            } catch (error) {
+              reject(error);
+            }
+          };
+          this.scheduleRequest(doRequest);
+        });
+      }
+      scheduleRequest(request, priority = false) {
+        if (priority) this.pendingRequests.unshift(request);else this.pendingRequests.push(request);
+        this.runNextRequest();
+      }
+      recordRequestFailure(serverDelayMs) {
+        this.consecutiveRequestFailures += 1;
+        const retryDelayMs = Math.max(serverDelayMs, Math.min(30_000, 1000 * 2 ** (this.consecutiveRequestFailures - 1)));
+        this.pauseRequests(retryDelayMs);
+        return retryDelayMs;
+      }
+      pauseRequests(delayMs) {
+        this.rateLimitResetAt = Math.max(this.rateLimitResetAt, Date.now() + delayMs);
+      }
+      runNextRequest() {
+        if (this.requestTimer || this.requestInFlight || this.pendingRequests.length === 0) return;
+        const now = Date.now();
+        const runAt = Math.max(now, this.nextRequestAt, this.rateLimitResetAt);
+        const delay = runAt - now;
+        if (delay > 0) {
+          this.requestTimer = setTimeout(() => {
+            this.requestTimer = undefined;
+            this.runNextRequest();
+          }, Math.min(delay, 2_147_483_647));
+          return;
+        }
+        const request = this.pendingRequests.shift();
+        this.nextRequestAt = now + 1000;
+        this.requestInFlight = true;
+        void Promise.resolve().then(request).catch(() => undefined).finally(() => {
+          this.requestInFlight = false;
+          this.runNextRequest();
+        });
+      }
+    }
+
+    // Class MBLinks : query MusicBrainz for urls and display links for matching urls
+    // The main method is searchAndDisplayMbLinks()
+
     class AjaxRequests {
       // properties: "key": {handler: function, next: property, context: {}}
       first = '';
@@ -1033,12 +1126,7 @@
     class MBLinks {
       supports_local_storage;
       ajax_requests = new AjaxRequests();
-      pendingRequests = [];
-      requestTimer;
-      requestInFlight = false;
-      nextRequestAt = 0;
-      rateLimitResetAt = 0;
-      consecutiveRequestFailures = 0;
+      requests = new MusicBrainzRequests();
       cache = {};
       expirationMinutes;
       user_cache_key;
@@ -1082,94 +1170,9 @@
           }
         }, 1000);
       }
-
-      /**
-       * GET JSON with retry on 5xx and status-less network errors, using server-provided rate-limit headers when available, with queue-wide exponential backoff capped at 30 seconds and a five-minute retry budget.
-       * @param url - The URL to request.
-       * @param successCallback - Called with response data on success.
-       * @param alwaysCallback - Called when the request is finally done (success or after giving up retries).
-       */
       getJSONWithRetry(url, successCallback, alwaysCallback) {
-        const retryDeadline = Date.now() + 5 * 60 * 1000;
-        const retry = (serverDelayMs = 0) => {
-          const retryDelayMs = this.recordRequestFailure(serverDelayMs);
-          if (Date.now() + retryDelayMs <= retryDeadline) {
-            setTimeout(() => this.scheduleRequest(doRequest, true), retryDelayMs);
-          } else {
-            alwaysCallback?.(false);
-          }
-        };
-        const doRequest = async () => {
-          let response;
-          try {
-            response = await requestJSON(url);
-          } catch {
-            // Extension throttling and ordinary network failures both arrive without an HTTP status.
-            retry();
-            return;
-          }
-          const serverDelayMs = getRetryDelayMs(response) ?? 0;
-          if (!response.ok) {
-            if (response.status >= 500 && response.status < 600) {
-              retry(serverDelayMs);
-            } else if (response.status === 404) {
-              // The URL endpoint uses 404 to report a resource with no relationships.
-              this.consecutiveRequestFailures = 0;
-              try {
-                successCallback({});
-                alwaysCallback?.(true);
-              } catch {
-                alwaysCallback?.(false);
-              }
-            } else {
-              this.consecutiveRequestFailures = 0;
-              alwaysCallback?.(false);
-            }
-            return;
-          }
-          this.consecutiveRequestFailures = 0;
-          if (response.getHeader('x-ratelimit-remaining') === '0') this.pauseRequests(serverDelayMs);
-          try {
-            successCallback(await response.json());
-            alwaysCallback?.(true);
-          } catch {
-            alwaysCallback?.(false);
-          }
-        };
-        this.scheduleRequest(doRequest);
-      }
-      scheduleRequest(request, priority = false) {
-        if (priority) this.pendingRequests.unshift(request);else this.pendingRequests.push(request);
-        this.runNextRequest();
-      }
-      recordRequestFailure(serverDelayMs) {
-        this.consecutiveRequestFailures += 1;
-        const retryDelayMs = Math.max(serverDelayMs, Math.min(30_000, 1000 * 2 ** (this.consecutiveRequestFailures - 1)));
-        this.pauseRequests(retryDelayMs);
-        return retryDelayMs;
-      }
-      pauseRequests(delayMs) {
-        this.rateLimitResetAt = Math.max(this.rateLimitResetAt, Date.now() + delayMs);
-      }
-      runNextRequest() {
-        if (this.requestTimer || this.requestInFlight || this.pendingRequests.length === 0) return;
-        const now = Date.now();
-        const runAt = Math.max(now, this.nextRequestAt, this.rateLimitResetAt);
-        const delay = runAt - now;
-        if (delay > 0) {
-          this.requestTimer = setTimeout(() => {
-            this.requestTimer = undefined;
-            this.runNextRequest();
-          }, delay);
-          return;
-        }
-        const request = this.pendingRequests.shift();
-        this.nextRequestAt = now + 1000;
-        this.requestInFlight = true;
-        void Promise.resolve().then(request).catch(() => undefined).finally(() => {
-          this.requestInFlight = false;
-          this.runNextRequest();
-        });
+        // The URL endpoint uses 404 to report a resource with no relationships.
+        void this.requests.getJSON(url, {}).then(successCallback).then(() => alwaysCallback?.(true), () => alwaysCallback?.(false));
       }
       initCache() {
         if (!this.supports_local_storage) return;
