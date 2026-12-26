@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Import Bandcamp releases to MusicBrainz
 // @description  Add a button on Bandcamp's album pages to open MusicBrainz release editor with pre-filled data for the selected release
-// @version      2026.10.2.1
+// @version      2026.12.7.1
 // @namespace    http://userscripts.org/users/22504
 // @downloadURL  https://raw.github.com/murdos/musicbrainz-userscripts/master/bandcamp_importer.user.js
 // @updateURL    https://raw.github.com/murdos/musicbrainz-userscripts/master/bandcamp_importer.user.js
@@ -9,10 +9,10 @@
 // @match        https://web.archive.org/web/*
 // @connect      bandcamp.com
 // @connect      musicbrainz.org
-// @require      lib/mbimport.js?version=v2026.05.30.1
+// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/17f74bff40e00823f552b0f5e47a10478599f81e/lib/mbimport.js
 // @require      lib/logger.js
-// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/755843cf53404869f6817310153fc8bb6cf9cb9b/lib/mblinks.js
-// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/07068ab3a4dd38bbdc8502ab3d3d71c1c0ef51e6/lib/mbimportstyle.js
+// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/1130fdcd3013c7bfa220ee8a3079c2ed2eae95f0/lib/mblinks.js
+// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/c9c1bbee4cb7e1d6219ddf28d19fab72608256d2/lib/mbimportstyle.js
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
 // @grant        GM.xmlHttpRequest
 // @grant        GM_xmlhttpRequest
@@ -200,7 +200,7 @@ const BandcampImport = {
         let release = {
             discs: [],
             artist_credit: [],
-            barcode: '',
+            barcode: bandcampAlbumData.current.upc ?? '',
             title: '',
             year: 0,
             month: 0,
@@ -392,14 +392,6 @@ const BandcampImport = {
             });
         }
 
-        // UPCs generally apply to physical releases so set the barcode when
-        // digital download is the only available medium
-        let mediums = bandcampAlbumData.packages;
-        let upc = bandcampAlbumData.current.upc;
-        if ((mediums === null || mediums.length === 0) && upc !== null) {
-            release.barcode = upc;
-        }
-
         return release;
     },
 
@@ -472,7 +464,8 @@ const BandcampImport = {
     },
 };
 
-if (window.location.hostname === 'web.archive.org' && !!unsafeWindow.TralbumData) {
+// This must run before Wayback initializes, so TralbumData is not available yet.
+if (window.location.hostname === 'web.archive.org') {
     const targetWindow = typeof unsafeWindow !== 'undefined' ? unsafeWindow : window;
     let _realWombat;
 

@@ -454,12 +454,10 @@ function batch_recording_rels(gm_info) {
                 $input.css('color', '#000');
 
                 let parsedDate = parseDate(this.value);
-                if (
-                    !(
-                        (parsedDate.year || parsedDate.month || parsedDate.day) &&
-                        isDateValid(parsedDate.year, parsedDate.month, parsedDate.day)
-                    )
-                ) {
+                if (!(
+                    (parsedDate.year || parsedDate.month || parsedDate.day) &&
+                    isDateValid(parsedDate.year, parsedDate.month, parsedDate.day)
+                )) {
                     $input.css('border-color', '#f00');
                     parsedDate = null;
                 }

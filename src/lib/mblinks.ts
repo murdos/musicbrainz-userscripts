@@ -12,7 +12,7 @@
 //  } }]);
 // });
 
-import { getGmApi } from './userscript-api';
+import { MusicBrainzRequests } from './musicbrainz-retry';
 
 export interface MBLinkQuery {
     url: string;
@@ -79,72 +79,6 @@ interface RegexLookup {
     discoveredResources: Set<string>;
     outcomes: Map<MBLinkQuery, { failed: boolean; found: boolean }>;
     pending: number;
-}
-
-interface JsonHttpResponse {
-    ok: boolean;
-    status: number;
-    getHeader: (name: string) => string | null;
-    json: () => Promise<BatchResponse>;
-}
-
-type ScheduledRequest = () => Promise<void>;
-
-function getRawHeader(rawHeaders: string, name: string): string | null {
-    const expectedName = name.toLowerCase();
-    for (const line of rawHeaders.split(/\r?\n/)) {
-        const separator = line.indexOf(':');
-        if (separator >= 0 && line.slice(0, separator).trim().toLowerCase() === expectedName) {
-            return line.slice(separator + 1).trim();
-        }
-    }
-    return null;
-}
-
-function requestJSON(url: string): Promise<JsonHttpResponse> {
-    const gmRequest = getGmApi('xmlHttpRequest');
-    if (!gmRequest) {
-        return fetch(url, { headers: { Accept: 'application/json' } }).then(response => ({
-            ok: response.ok,
-            status: response.status,
-            getHeader: name => response.headers?.get(name) ?? null,
-            json: () => response.json() as Promise<BatchResponse>,
-        }));
-    }
-
-    return new Promise((resolve, reject) => {
-        gmRequest({
-            method: 'GET',
-            url,
-            headers: { Accept: 'application/json' },
-            responseType: 'json',
-            onload: response => {
-                resolve({
-                    ok: response.status >= 200 && response.status < 300,
-                    status: response.status,
-                    getHeader: name => getRawHeader(response.responseHeaders, name),
-                    json: () => Promise.resolve((response.response ?? JSON.parse(response.responseText)) as BatchResponse),
-                });
-            },
-            onerror: () => reject(new Error('Network request failed')),
-        });
-    });
-}
-
-function getRetryDelayMs(response: JsonHttpResponse): number | undefined {
-    const retryAfter = response.getHeader('retry-after');
-    if (retryAfter) {
-        const seconds = Number(retryAfter);
-        const delay = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(retryAfter) - Date.now();
-        if (Number.isFinite(delay) && delay >= 0) return delay;
-    }
-
-    const resetSeconds = Number(response.getHeader('x-ratelimit-reset'));
-    if (!Number.isFinite(resetSeconds) || resetSeconds <= 0) return undefined;
-
-    const serverDate = Date.parse(response.getHeader('date') ?? '');
-    const referenceTime = Number.isFinite(serverDate) ? serverDate : Date.now();
-    return Math.max(0, resetSeconds * 1000 - referenceTime);
 }
 
 class AjaxRequests {
@@ -275,17 +209,15 @@ function queryMatchesResource(query: MBLinkQuery, resource: string): boolean {
 export class MBLinks {
     supports_local_storage: boolean;
     ajax_requests = new AjaxRequests();
-    private pendingRequests: ScheduledRequest[] = [];
-    private requestTimer: ReturnType<typeof setTimeout> | undefined;
-    private requestInFlight = false;
-    private nextRequestAt = 0;
-    private rateLimitResetAt = 0;
-    private consecutiveRequestFailures = 0;
+    private readonly requests = new MusicBrainzRequests();
     cache: Record<string, CacheEntry> = {};
     expirationMinutes: number;
     user_cache_key: string;
     cache_key: string;
     mb_server = 'https://musicbrainz.org';
+    // Icons are loaded from GitHub because musicbrainz.org serves a bot check page for cross-site image requests.
+    icon_base_url =
+        'https://raw.githubusercontent.com/metabrainz/musicbrainz-server/c5b627dce2304ddfdb1d9b54d5262a7569a389d6/root/static/images/entity';
     type_link_info: Record<string, LinkInfo>;
 
     constructor(user_cache_key: string, version?: string | number, expiration?: string | number | false) {
@@ -307,7 +239,7 @@ export class MBLinks {
                 title: 'See this release group on MusicBrainz',
             },
             place: {
-                img_src: `<img src="${this.mb_server}/static/images/entity/place.svg" height=16 width=16 />`,
+                img_src: `<img src="${this.icon_base_url}/place.svg" height=16 width=16 />`,
             },
         };
 
@@ -327,106 +259,15 @@ export class MBLinks {
         }, 1000);
     }
 
-    /**
-     * GET JSON with retry on 5xx and status-less network errors, using server-provided rate-limit headers when available, with queue-wide exponential backoff capped at 30 seconds and a five-minute retry budget.
-     * @param url - The URL to request.
-     * @param successCallback - Called with response data on success.
-     * @param alwaysCallback - Called when the request is finally done (success or after giving up retries).
-     */
     getJSONWithRetry(url: string, successCallback: (data: BatchResponse) => void, alwaysCallback?: (succeeded: boolean) => void): void {
-        const retryDeadline = Date.now() + 5 * 60 * 1000;
-        const retry = (serverDelayMs = 0): void => {
-            const retryDelayMs = this.recordRequestFailure(serverDelayMs);
-            if (Date.now() + retryDelayMs <= retryDeadline) {
-                setTimeout(() => this.scheduleRequest(doRequest, true), retryDelayMs);
-            } else {
-                alwaysCallback?.(false);
-            }
-        };
-
-        const doRequest = async (): Promise<void> => {
-            let response: JsonHttpResponse;
-            try {
-                response = await requestJSON(url);
-            } catch {
-                // Extension throttling and ordinary network failures both arrive without an HTTP status.
-                retry();
-                return;
-            }
-
-            const serverDelayMs = getRetryDelayMs(response) ?? 0;
-            if (!response.ok) {
-                if (response.status >= 500 && response.status < 600) {
-                    retry(serverDelayMs);
-                } else if (response.status === 404) {
-                    // The URL endpoint uses 404 to report a resource with no relationships.
-                    this.consecutiveRequestFailures = 0;
-                    try {
-                        successCallback({});
-                        alwaysCallback?.(true);
-                    } catch {
-                        alwaysCallback?.(false);
-                    }
-                } else {
-                    this.consecutiveRequestFailures = 0;
-                    alwaysCallback?.(false);
-                }
-                return;
-            }
-
-            this.consecutiveRequestFailures = 0;
-            if (response.getHeader('x-ratelimit-remaining') === '0') this.pauseRequests(serverDelayMs);
-            try {
-                successCallback(await response.json());
-                alwaysCallback?.(true);
-            } catch {
-                alwaysCallback?.(false);
-            }
-        };
-        this.scheduleRequest(doRequest);
-    }
-
-    private scheduleRequest(request: ScheduledRequest, priority = false): void {
-        if (priority) this.pendingRequests.unshift(request);
-        else this.pendingRequests.push(request);
-        this.runNextRequest();
-    }
-
-    private recordRequestFailure(serverDelayMs: number): number {
-        this.consecutiveRequestFailures += 1;
-        const retryDelayMs = Math.max(serverDelayMs, Math.min(30_000, 1000 * 2 ** (this.consecutiveRequestFailures - 1)));
-        this.pauseRequests(retryDelayMs);
-        return retryDelayMs;
-    }
-
-    private pauseRequests(delayMs: number): void {
-        this.rateLimitResetAt = Math.max(this.rateLimitResetAt, Date.now() + delayMs);
-    }
-
-    private runNextRequest(): void {
-        if (this.requestTimer || this.requestInFlight || this.pendingRequests.length === 0) return;
-
-        const now = Date.now();
-        const runAt = Math.max(now, this.nextRequestAt, this.rateLimitResetAt);
-        const delay = runAt - now;
-        if (delay > 0) {
-            this.requestTimer = setTimeout(() => {
-                this.requestTimer = undefined;
-                this.runNextRequest();
-            }, delay);
-            return;
-        }
-
-        const request = this.pendingRequests.shift()!;
-        this.nextRequestAt = now + 1000;
-        this.requestInFlight = true;
-        void Promise.resolve()
-            .then(request)
-            .catch(() => undefined)
-            .finally(() => {
-                this.requestInFlight = false;
-                this.runNextRequest();
-            });
+        // The URL endpoint uses 404 to report a resource with no relationships.
+        void this.requests
+            .getJSON<BatchResponse>(url, {})
+            .then(successCallback)
+            .then(
+                () => alwaysCallback?.(true),
+                () => alwaysCallback?.(false),
+            );
     }
 
     initCache(): void {
@@ -507,7 +348,7 @@ export class MBLinks {
      */
     createMusicBrainzLink(mb_url: string, _type: string, options?: { ended?: boolean | undefined }): string {
         let title = `See this ${_type} on MusicBrainz`;
-        let img_url = `${this.mb_server}/static/images/entity/${_type}.svg`;
+        let img_url = `${this.icon_base_url}/${_type}.svg`;
         let img_src = `<img src="${img_url}" height=16 width=16 />`;
         // handle overrides
         const ti = this.type_link_info[_type];

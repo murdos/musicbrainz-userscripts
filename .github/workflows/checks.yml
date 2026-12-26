@@ -7,22 +7,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: pnpm/action-setup@v6.0.10
+
+      - name: Setup pnpm & Node.js and install dependencies
+        uses: pnpm/setup@v3.2.0
         with:
-          run_install: false
-      - uses: actions/setup-node@v6.5.0
-        with:
-          node-version-file: 'package.json'
-          cache: 'pnpm'
-      - name: 'Install dependencies'
-        run: pnpm install --frozen-lockfile
+          cache: true
+
       - name: 'Format check'
         run: pnpm format:check
+
       - name: 'Run type checking'
         run: pnpm type-check
+
       - name: 'Run linter'
         run: pnpm lint
+
       - name: 'Build userscripts'
         run: pnpm build
+
       - name: 'Run tests'
         run: pnpm test

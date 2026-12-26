@@ -1,5 +1,32 @@
 export type MBReleaseType = '' | 'single' | 'EP' | 'album';
 
+const SECONDARY_TYPE_TITLE_MATCHERS = [
+    ['remix', /\bremix(?:e[sd])?\b/i],
+    // Soundtrack patterns adapted from Harmony’s title detection.
+    ['soundtrack', /\bsoundtrack\b/i],
+    ['soundtrack', /(?<!\p{L})саундтрек(?:а|у|ом|е|и|ов|ам|ами|ах)?(?!\p{L})/iu],
+    ['soundtrack', /\b(?:bande (?:originale|sonore)|trame sonore|bandes (?:originales|sonores)|trames sonores)\b/i],
+    ['soundtrack', /(?:Original|Official)(?:.*?)(?:Soundtrack|Score)/i],
+    [
+        'soundtrack',
+        /(?:Soundtrack|Score|Music)\s(?:(?:from|to) the)\s(?:.+[\s-])?(?:(?:Video\s)?Game|Motion Picture|Film|Movie|(?:(?:TV|Television)[\s-]?)?(?:Mini[\s-]?)?Series|Musical)/i,
+    ],
+    // Harmony treats uppercase OST variants as soundtrack markers only at the start or end of a longer title.
+    ['soundtrack', /(?:^(?:\(O\.S\.T\.\)|O\.S\.T\.|OST|\(OST\))\s.+|.+\s(?:\(O\.S\.T\.\)|O\.S\.T\.|OST|\(OST\))$)/],
+    ['soundtrack', /Original (?:.+\s)?Cast Recording/i],
+    ['soundtrack', /(?:Soundtrack|Musik)\s(?:zum|zur)\s(?:.+[\s-])?(?:(?:Kino)?Film|Theaterstück|(?:TV[\s-]?)?Serie)/i],
+    [
+        'soundtrack',
+        /(?:Soundtrack|Musik(?:en)?)\s(?:från|till|ur)\s(?:.+[\s-])?(?:Film(?:en)?|(?:TV[\s-]?)?(?:Mini[\s-]?)?Serien?|Musikalen)/i,
+    ],
+    ['soundtrack', /Musikk(?:en)? (?:fra) (?:Filmen|TV[\s-]serien|(?:teater)?forestillingen)/i],
+] as const;
+
+/** Guess secondary release types from explicit words in the release title. */
+export function guessSecondaryReleaseTypes(title: string): string[] {
+    return [...new Set(SECONDARY_TYPE_TITLE_MATCHERS.filter(([, pattern]) => pattern.test(title)).map(([type]) => type))];
+}
+
 const VERSION_MARKER =
     /\b(?:acoustic|clean|club|demo|dub|edit|explicit|extended|instrumental|karaoke|live|mix|mono|radio|remaster(?:ed)?|remix|stereo|version|vocal)\b/i;
 
@@ -43,7 +70,7 @@ function isMultiTrackSingle(numTracks: number, trackTitles: readonly string[]): 
  * 3. Honor an explicit "Single" token when the release remains within broad track count and duration guards. Unlike "EP", "single" is common English text and therefore needs basic false-positive protection.
  * 4. Normalize track titles by removing technical version qualifiers such as "Remix", "Instrumental", "Edit", "Live", and "Version". If every track then has the same non-empty title, classify the release as a multi-track Single.
  * 5. If duration is missing, use track count only where it is reasonably decisive: one track is a Single, three to six tracks is an EP, and seven or more tracks is an album. Leave two tracks unclassified because both Singles and electronic EPs commonly have two tracks.
- * 6. With duration available, seven or more tracks or more than 30 minutes is an album. For releases with fewer than seven tracks, one to seven minutes is a Single; more than seven and up to 30 minutes with at least two tracks is an EP. Leave sub-minute releases and one-track releases between seven and 30 minutes unclassified rather than making a weak guess.
+ * 6. With duration available, seven or more tracks or more than 30 minutes is an album. A one-track release from one to 15 minutes is a Single, while one over 15 and up to 30 minutes is an EP. For multi-track releases with fewer than seven tracks, one to seven minutes is a Single and more than seven and up to 30 minutes is an EP. Leave sub-minute releases unclassified.
  *
  * `durationMs` is the complete release duration. Pass NaN when one or more track durations are unavailable. `trackTitles` must contain every track title for the multi-track Single check to apply.
  */
@@ -77,9 +104,7 @@ export function guessReleaseType(title: string, numTracks: number, durationMs: n
     if (numTracks >= 7) return 'album';
     if (durationMinutes > 30) return 'album';
     if (durationMinutes < 1) return '';
+    if (numTracks === 1) return durationMinutes <= 15 ? 'single' : 'EP';
     if (durationMinutes <= 7) return 'single';
-    if (numTracks >= 2) return 'EP';
-
-    // A long one-track release is album-like; 7..30 minutes remains too ambiguous.
-    return '';
+    return 'EP';
 }

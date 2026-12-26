@@ -1,15 +1,15 @@
 // ==UserScript==
 // @name         Import Boomkat releases to Musicbrainz
 // @description  Add a button on Boomkat release pages to open MusicBrainz release editor with pre-filled data for the selected release
-// @version      2026.9.6
+// @version      2026.11.30.1
 // @license      X11
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/boomkat_importer.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/boomkat_importer.user.js
 // @namespace    https://github.com/murdos/musicbrainz-userscripts
 // @match        https://boomkat.com/products/*
-// @require      lib/mbimport.js
+// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/17f74bff40e00823f552b0f5e47a10478599f81e/lib/mbimport.js
 // @require      lib/logger.js
-// @require      lib/mbimportstyle.js
+// @require      https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/c9c1bbee4cb7e1d6219ddf28d19fab72608256d2/lib/mbimportstyle.js
 // ==/UserScript==
 
 async function onLoad() {

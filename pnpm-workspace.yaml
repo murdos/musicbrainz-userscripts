@@ -1,5 +1,9 @@
 minimumReleaseAge: 4320 # 3 days
 
+# Sass compilation does not need its optional native file watcher.
+allowBuilds:
+  '@parcel/watcher': false
+
 # eslint-plugin-userscripts only needs ESLint when ESLint hosts the plugin.
 # Oxlint provides the rule API when loading it through jsPlugins.
 overrides:

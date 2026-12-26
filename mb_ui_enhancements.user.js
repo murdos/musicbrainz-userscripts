@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Musicbrainz UI enhancements
 // @description  Various UI enhancements for Musicbrainz
-// @version      2026.9.16.1
+// @version      2026.12.18.1
 // @downloadURL  https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @updateURL    https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/mb_ui_enhancements.user.js
 // @icon         https://metabrainz.org/static/img/projects/musicbrainz.svg
@@ -11,6 +11,7 @@
 // @run-at       document-start
 // @require      http://ajax.googleapis.com/ajax/libs/jquery/2.1.4/jquery.js
 // @require      https://raw.github.com/murdos/mbediting.js/master/mbediting.js
+// @require      https://cdn.jsdelivr.net/npm/fflate@0.8.4/umd/index.js
 // @resource     copyIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/copy.svg?v=2026.2.12.3
 // @resource     checkIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/check.svg?v=2026.2.12.3
 // @resource     errorIcon https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/master/assets/icons/error.svg?v=2026.2.12.3
@@ -21,6 +22,10 @@
 // @grant        GM_registerMenuCommand
 // @grant        GM_getValue
 // @grant        GM_setValue
+// @grant        GM_xmlhttpRequest
+// @connect      bandcamp.com
+// @connect      coverartarchive.org
+// @connect      archive.org
 // @grant        GM_addElement
 // ==/UserScript==
 
@@ -136,6 +141,307 @@ function installRelEditorPageBridge() {
     script.remove();
 }
 
+// Bandcamp’s embedded JSON is parsed as data; fetched scripts are never executed.
+function getBandcampLinkTypes(data, description = '') {
+    if (!data.current || !Array.isArray(data.trackinfo)) throw new Error('Missing Bandcamp release data');
+
+    if (data.is_private_stream) throw new Error('Private Bandcamp streams are not supported');
+
+    const types = [];
+    const current = data.current;
+
+    if (current.download_pref != null) {
+        if (current.minimum_price > 0 || current.download_pref === 2) types.push('74');
+
+        if (data.freeDownloadPage || current.download_pref === 1 || (current.minimum_price === 0 && !current.is_set_price)) {
+            types.push('75');
+        }
+    }
+
+    const tracks = data.trackinfo;
+    const advertisedTracks = Number(description.match(/(\d+) track/i)?.[1] || 0);
+
+    if (
+        !data.tralbum_subscriber_only &&
+        tracks.length > 0 &&
+        advertisedTracks <= tracks.length &&
+        tracks.every(track => track.streaming === 1 && track.file && Object.keys(track.file).length > 0)
+    ) {
+        types.push('85');
+    }
+
+    return types;
+}
+
+function normalizeBandcampReleaseUrl(value) {
+    try {
+        const url = new URL(value);
+
+        if (!/^https?:$/.test(url.protocol) || !/^[a-z0-9-]+\.bandcamp\.com$/i.test(url.hostname)) return null;
+
+        if (!/^\/(album|track)\/[^/]+\/?$/.test(url.pathname) || url.username || url.password || url.port) return null;
+
+        return `https://${url.hostname}${url.pathname.replace(/\/$/, '')}`;
+    } catch {
+        return null;
+    }
+}
+
+function fetchBandcampLinkTypes(url) {
+    return new Promise((resolve, reject) => {
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url,
+            anonymous: true,
+            timeout: 20000,
+            onload(response) {
+                try {
+                    if (response.status !== 200) throw new Error(`Bandcamp returned HTTP ${response.status}`);
+
+                    const page = new DOMParser().parseFromString(response.responseText, 'text/html');
+                    const json = page.querySelector('[data-tralbum]')?.getAttribute('data-tralbum');
+
+                    if (!json) throw new Error('Bandcamp release data was not found');
+
+                    resolve(getBandcampLinkTypes(JSON.parse(json), page.querySelector('meta[property="og:description"]')?.content));
+                } catch (error) {
+                    reject(error);
+                }
+            },
+            onerror: () => reject(new Error('Could not load Bandcamp')),
+            ontimeout: () => reject(new Error('Bandcamp request timed out')),
+        });
+    });
+}
+
+function getExternalLinkRows(row) {
+    const rows = [];
+
+    for (let next = row.nextElementSibling; next && !next.matches('.external-link-item'); next = next.nextElementSibling) {
+        rows.push(next);
+    }
+
+    return rows;
+}
+
+// Use React’s normal change/click handlers so relationships reach edit generation.
+async function populateBandcampLinkTypes(row, url, types) {
+    const managedTypes = new Set(['74', '75', '85']);
+
+    const nextRender = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    const isCurrent = () =>
+        row.isConnected && normalizeBandcampReleaseUrl(row.querySelector('a.url')?.href) === url && isBandcampDetectionAllowed();
+
+    const getSelects = () => getExternalLinkRows(row).flatMap(item => [...item.querySelectorAll('select.link-type')]);
+
+    const setType = (select, value) => {
+        select.value = value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+
+    // Retain unrelated types (e.g. mail order) and reuse the automatically guessed type.
+    const missing = types.filter(type => !getSelects().some(select => select.value === type));
+
+    for (const type of missing) {
+        if (!isCurrent()) return;
+
+        let select = getSelects().find(item => !item.value || (managedTypes.has(item.value) && !types.includes(item.value)));
+
+        if (!select) {
+            const button = getExternalLinkRows(row)
+                .find(item => item.matches('.add-relationship'))
+                ?.querySelector('button');
+
+            if (!button) throw new Error('Could not add a Bandcamp relationship');
+
+            button.click();
+            await nextRender();
+
+            if (!isCurrent()) return;
+
+            select = getSelects().find(item => !item.value);
+        }
+
+        if (!select || ![...select.options].some(option => option.value === type)) {
+            throw new Error('Bandcamp relationship type is unavailable');
+        }
+
+        setType(select, type);
+        await nextRender();
+    }
+
+    // Clear guesses that Bandcamp does not support. Never remove the URL itself.
+    for (const select of getSelects()) {
+        if (!isCurrent()) return;
+
+        if (managedTypes.has(select.value) && !types.includes(select.value)) {
+            const remove = select.closest('tr').querySelector('button.remove-item');
+
+            if (remove) remove.click();
+            else setType(select, '');
+
+            await nextRender();
+        }
+    }
+}
+
+function isBandcampDetectionAllowed() {
+    // Digital Media is format 12. Leave unknown formats eligible while adding a release.
+    return [...document.querySelectorAll('select[id^="medium-format-"]')].every(select => !select.value || select.value === '12');
+}
+
+function installBandcampLinkDetection() {
+    if (typeof GM_xmlhttpRequest !== 'function') return;
+
+    const style = document.createElement('style');
+    style.textContent = `
+        @keyframes mb-ui-bandcamp-spin { to { transform: rotate(360deg); } }
+        .mb-ui-bandcamp-progress {
+            display: inline-block;
+            width: 0.8em;
+            height: 0.8em;
+            margin-left: 0.5em;
+            vertical-align: -0.1em;
+            border: 2px solid currentColor;
+            border-right-color: transparent;
+            border-radius: 50%;
+            animation: mb-ui-bandcamp-spin 0.8s linear infinite;
+        }
+    `;
+    document.head.appendChild(style);
+
+    const pending = new Map();
+    const cache = new Map();
+    const active = new WeakMap();
+
+    const scan = () => {
+        for (const [row, request] of pending) {
+            if (!row.isConnected || !isBandcampDetectionAllowed()) {
+                pending.delete(row);
+
+                continue;
+            }
+
+            if (row.querySelector('button[aria-controls="url-input-popover"]')) continue;
+
+            const link = row.querySelector('a.url');
+
+            if (!link || normalizeBandcampReleaseUrl(link.href) !== request.url) continue;
+
+            pending.delete(row);
+
+            const isCurrent = () =>
+                active.get(row) === request &&
+                row.isConnected &&
+                normalizeBandcampReleaseUrl(row.querySelector('a.url')?.href) === request.url &&
+                isBandcampDetectionAllowed();
+
+            const rowsSnapshot = () =>
+                getExternalLinkRows(row)
+                    .map(item =>
+                        [...item.querySelectorAll('select, input')].map(input => `${input.id}:${input.value}:${input.checked}`).join(','),
+                    )
+                    .join(';');
+
+            const snapshot = rowsSnapshot();
+
+            const status = document.createElement('span');
+            status.className = 'mb-ui-bandcamp-progress';
+            status.setAttribute('role', 'status');
+            status.setAttribute('aria-label', 'Checking Bandcamp…');
+            status.title = 'Checking Bandcamp…';
+
+            link.after(status);
+
+            let failed = false;
+
+            void request.result
+                .then(async result => {
+                    if (!isCurrent()) return;
+
+                    if (result.error) throw result.error;
+
+                    if (rowsSnapshot() !== snapshot) return;
+
+                    await populateBandcampLinkTypes(row, request.url, result.types);
+                })
+                .catch(error => {
+                    if (!isCurrent()) return;
+
+                    failed = true;
+                    status.className = '';
+                    status.style.marginLeft = '0.5em';
+                    status.removeAttribute('aria-label');
+                    status.textContent = 'Bandcamp check failed.';
+                    status.title = error.message;
+                    link.after(status);
+                    console.warn('Bandcamp link detection:', error);
+                })
+                .finally(() => {
+                    if (!failed) status.remove();
+                });
+        }
+    };
+
+    document.addEventListener('paste', event => {
+        const input = event.target;
+
+        if (!(input instanceof HTMLInputElement) || !isBandcampDetectionAllowed()) return;
+
+        let row;
+        const isPopover = input.matches('#url-input-popover input.raw-url');
+
+        if (input.matches('#external-links-editor input.value')) {
+            row = input.closest('.external-link-item');
+        } else if (isPopover) {
+            row = document
+                .querySelector('#external-links-editor button[aria-controls="url-input-popover"]')
+                ?.closest('.external-link-item');
+        }
+
+        if (!row) return;
+
+        setTimeout(() => {
+            const url = normalizeBandcampReleaseUrl(input.value.trim());
+
+            if (!url || !row.isConnected || !isBandcampDetectionAllowed()) return;
+
+            if (!cache.has(url)) {
+                cache.set(
+                    url,
+                    fetchBandcampLinkTypes(url).then(
+                        types => ({ types }),
+                        error => {
+                            cache.delete(url);
+
+                            return { error };
+                        },
+                    ),
+                );
+            }
+
+            const request = { url, result: cache.get(url) };
+            active.set(row, request);
+            pending.set(row, request);
+
+            // Accept the pasted URL through the editor’s handlers without waiting for blur.
+            if (isPopover) input.closest('form').requestSubmit();
+            else input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
+
+            scan();
+        }, 0);
+    });
+
+    // Release editor tabs and URL submission render asynchronously.
+    new MutationObserver(scan).observe(document.querySelector('#content') || document.body, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ['href', 'aria-controls'],
+    });
+}
+
 // Copy release title: menu command to enable/disable (default enabled)
 function setCopyTitleMenu() {
     if (typeof GM_registerMenuCommand !== 'function') return;
@@ -192,6 +498,131 @@ function setNoLabelButtonMenu() {
 }
 setNoLabelButtonMenu();
 
+// ISRC column: menu command to enable/disable (default enabled)
+function setIsrcColumnMenu() {
+    if (typeof GM_registerMenuCommand !== 'function') return;
+    GM_registerMenuCommand(
+        `${GM_getValue('isrcColumnEnabled', true) ? '☑' : '☐'} ISRC column`,
+        function () {
+            GM_setValue('isrcColumnEnabled', !GM_getValue('isrcColumnEnabled', true));
+            setIsrcColumnMenu();
+        },
+        { autoClose: false, id: 'isrcColumn' },
+    );
+}
+setIsrcColumnMenu();
+
+function sanitizeCoverArtFilename(name) {
+    return name
+        .replace(/[<>:"/\\|?*]/g, '_')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .slice(0, 120)
+        .replace(/[. ]+$/, '');
+}
+
+function fetchOriginalCoverArt(url) {
+    return new Promise((resolve, reject) => {
+        GM_xmlhttpRequest({
+            method: 'GET',
+            url,
+            anonymous: true,
+            responseType: 'arraybuffer',
+            timeout: 180000,
+            onload(response) {
+                if (response.status !== 200 || !response.response?.byteLength) {
+                    reject(new Error(`Invalid Cover Art Archive response (HTTP ${response.status})`));
+                    return;
+                }
+
+                resolve(new Uint8Array(response.response));
+            },
+            onerror: () => reject(new Error('Could not reach the Cover Art Archive')),
+            ontimeout: () => reject(new Error('Cover Art Archive request timed out')),
+        });
+    });
+}
+
+function installCoverArtDownload(archiveTitle) {
+    const heading = document.querySelector('#content > h2');
+    // The full-size link remains available in the size list even if the thumbnail fails to load.
+    const originalLinks = document.querySelectorAll('#content .artwork-cont > p.small > a:last-child[href]');
+    if (!heading || !originalLinks.length || typeof GM_xmlhttpRequest !== 'function') return;
+
+    const usedNames = new Set();
+    const covers = Array.from(originalLinks, (link, index) => {
+        const types = link.closest('.artwork-cont').querySelector('.artwork + p');
+        const comment = types?.nextElementSibling;
+        const cleanComment = comment?.matches('p:not(.small)')
+            ? comment.textContent
+                  .replace(/Bandcamp full-sized cover/gi, '')
+                  .trim()
+                  .replace(/^-\s+|\s+-$/g, '')
+            : '';
+        const typeName = types?.textContent.replace(/^.*?[:：]/, '').trim();
+        const base = sanitizeCoverArtFilename(cleanComment || (typeName === '-' ? '' : typeName) || '') || `Cover ${index + 1}`;
+        const url = new URL(link.href);
+        const extension = url.pathname.match(/\.[a-z0-9]+$/i)?.[0] ?? '';
+
+        let name = `${base}${extension}`;
+        for (let suffix = 2; usedNames.has(name.toLowerCase()); suffix++) {
+            name = `${base} (${suffix})${extension}`;
+        }
+        usedNames.add(name.toLowerCase());
+
+        return { url: url.href, name };
+    });
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'nobutton release-title-action-btn mb-ui-cover-art-download';
+    button.title = 'Download all original cover art as a ZIP';
+    button.setAttribute('aria-label', button.title);
+    button.innerHTML = `
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+             stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4" />
+        </svg>
+    `;
+
+    const status = document.createElement('small');
+    status.setAttribute('role', 'status');
+    status.style.cssText = 'margin-inline-start: 0.6em; font-weight: normal;';
+    heading.append(button, status);
+
+    button.addEventListener('click', async () => {
+        button.disabled = true;
+
+        try {
+            const files = Object.create(null);
+            for (const [index, cover] of covers.entries()) {
+                status.textContent = `Downloading ${index + 1} of ${covers.length}…`;
+                try {
+                    files[cover.name] = await fetchOriginalCoverArt(cover.url);
+                } catch (error) {
+                    throw new Error(`Could not download ${cover.name}`, { cause: error });
+                }
+            }
+
+            const zip = self.fflate.zipSync(files, { level: 0 });
+            const url = URL.createObjectURL(new Blob([zip], { type: 'application/zip' }));
+            const download = document.createElement('a');
+            download.href = url;
+            download.download = `${archiveTitle} - Artwork.zip`;
+            document.body.append(download);
+            download.click();
+            download.remove();
+            setTimeout(() => URL.revokeObjectURL(url), 30000);
+            status.textContent = '';
+        } catch (error) {
+            status.textContent = `${error.message}. Use the download icon to retry.`;
+            console.warn('Cover art ZIP download:', error);
+        } finally {
+            button.disabled = false;
+        }
+    });
+}
+
 $(document).ready(function () {
     // Follow the instructions found at https://www.last.fm/api/authentication
     // then paste your API Key between the single quotes in the variable below.
@@ -203,20 +634,29 @@ $(document).ready(function () {
     );
 
     // Hover effects for release title action buttons
-    $('head').append(
-        '<style>.release-title-action-btn { opacity: 0.8; transition: transform 0.15s ease, opacity 0.15s ease; } .release-title-action-btn:hover { opacity: 1; transform: scale(1.15); } .release-title-action-btn:active { transform: scale(1.05); }</style>',
-    );
+    $('head').append(`<style>
+        .release-title-action-btn { opacity: 0.8; transition: transform 0.15s ease, opacity 0.15s ease; }
+        .release-title-action-btn:hover { opacity: 1; transform: scale(1.15); }
+        .release-title-action-btn:active { transform: scale(1.05); }
+        button.nobutton.mb-ui-cover-art-download {
+            color: #ba478f;
+            margin-inline-start: 0.3em;
+            padding: 2px;
+            line-height: 0;
+            vertical-align: middle;
+        }
+        button.mb-ui-cover-art-download:disabled { opacity: 0.4; transform: none; cursor: default; }
+    </style>`);
 
     // Set a release label row to the special [no label] entity and [none] cat. no.
     const releaseEditorPageRegex = /^\/release\/(?:add|[a-f0-9-]{36}\/edit)\/?$/i;
+
+    if (releaseEditorPageRegex.test(window.location.pathname)) installBandcampLinkDetection();
+
     if (releaseEditorPageRegex.test(window.location.pathname) && GM_getValue('noLabelButtonEnabled', false)) {
         $('head').append(`<style>
 .mb-ui-set-no-label {
-    position: absolute;
-    top: 50%;
-    left: calc(100% + 16px);
-    transform: translateY(-50%);
-    padding: 2px 6px;
+    padding: 0 6px;
     border: 1px solid #bbb;
     border-radius: 4px;
     background: linear-gradient(#fff, #f1f1f1);
@@ -233,12 +673,16 @@ $(document).ready(function () {
     background: linear-gradient(#fff, #e7e7e7);
 }
 .mb-ui-set-no-label:active {
-    transform: translateY(calc(-50% + 1px));
+    transform: translateY(1px);
     background: #e3e3e3;
     box-shadow: none;
 }
-.mb-ui-label-row {
-    position: relative;
+table.row-form > tbody > tr.mb-ui-label-row > td:first-child {
+    text-align: right;
+}
+table.row-form > tbody > tr.mb-ui-label-row > td:first-child > label {
+    width: auto;
+    margin-inline-start: 6px;
 }
 </style>`);
 
@@ -251,8 +695,8 @@ $(document).ready(function () {
             document.querySelectorAll('input[id^="label-"]').forEach(function (labelInput) {
                 const row = labelInput.closest('tr');
                 const catnoInput = row && row.querySelector('input[id^="catno-"]');
-                const removeButton = row && row.querySelector('.remove-release-label');
-                if (!catnoInput || !removeButton || row.querySelector('.mb-ui-set-no-label')) return;
+                const label = row && row.querySelector('td:first-child > label');
+                if (!catnoInput || !label || row.querySelector('.mb-ui-set-no-label')) return;
                 row.classList.add('mb-ui-label-row');
 
                 const button = document.createElement('button');
@@ -264,7 +708,7 @@ $(document).ready(function () {
                     setInputValue(labelInput, '157afde4-4bf5-4039-8ad2-5a15acc85176');
                     setInputValue(catnoInput, '[none]');
                 });
-                removeButton.insertAdjacentElement('beforebegin', button);
+                label.insertAdjacentElement('beforebegin', button);
             });
         };
 
@@ -423,6 +867,11 @@ $(document).ready(function () {
         const $releaseHeader = $('div.wrap-anywhere.releaseheader, div.releaseheader').first();
         const $h1 = $releaseHeader.children('h1');
         const releaseTitle = $h1.length ? $h1.text().replace(/\s+/g, ' ').trim() : '';
+        if (window.location.pathname.replace(/\/$/, '') === `/release/${mbid}/cover-art`) {
+            const artistLine = $releaseHeader.find('p.subheader').children('bdi, span.mp').first().text();
+            const archiveTitle = [artistLine, releaseTitle].map(sanitizeCoverArtFilename).filter(Boolean).join(' - ');
+            installCoverArtDownload(archiveTitle || mbid);
+        }
         const shouldShowCopyButton =
             GM_getValue('copyTitleEnabled', true) &&
             navigator.clipboard &&
@@ -543,6 +992,7 @@ $(document).ready(function () {
         // ISRCs and recording comment - only on main release page (tracklisting exists there)
         const mainReleaseRe = /musicbrainz\.org\/release\/[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}#?$/i;
         if (mainReleaseRe.test(window.location.href)) {
+            const isrcColumnEnabled = GM_getValue('isrcColumnEnabled', true);
             let ISRC_COLUMN_POSITION = 2;
             // Get tracks data from webservice
             let wsurl = `/ws/2/release/${mbid}?inc=isrcs+recordings`;
@@ -581,16 +1031,18 @@ $(document).ready(function () {
             });
 
             const handleMedium = function ($medium, ws_tracks) {
-                // Extend colspan for medium table header
-                $medium.find('thead tr').each(function () {
-                    $(this)
-                        .find('th:eq(0)')
-                        .attr('colspan', $(this).find('th:eq(0)').attr('colspan') * 1 + 1);
-                });
-                // Table sub-header
-                $medium
-                    .find(`tbody tr.subh th:nth-last-child(${ISRC_COLUMN_POSITION})`)
-                    .before("<th style='width: 150px;' class='isrc c'> ISRC </th>");
+                if (isrcColumnEnabled) {
+                    // Extend colspan for medium table header
+                    $medium.find('thead tr').each(function () {
+                        $(this)
+                            .find('th:eq(0)')
+                            .attr('colspan', $(this).find('th:eq(0)').attr('colspan') * 1 + 1);
+                    });
+                    // Table sub-header
+                    $medium
+                        .find(`tbody tr.subh th:nth-last-child(${ISRC_COLUMN_POSITION})`)
+                        .before("<th style='width: 150px;' class='isrc c'> ISRC </th>");
+                }
 
                 // Handle each track
                 $medium.find('tbody tr[id]').each(function (index, medium_track) {
@@ -607,16 +1059,18 @@ $(document).ready(function () {
                                 .after(` <span class="comment">(${recording.disambiguation})</span>`);
                         }
                         // ISRCS
-                        if (recording.isrcs.length != 0) {
+                        if (isrcColumnEnabled && recording.isrcs.length != 0) {
                             let links = jQuery.map(recording.isrcs, function (isrc) {
                                 return `<a href='/isrc/${isrc}'>${isrc}</a>`;
                             });
                             isrcsLinks = links.join(', ');
                         }
                     }
-                    $(`#${track_mbid}`)
-                        .find(`td:nth-last-child(${ISRC_COLUMN_POSITION})`)
-                        .before(`<td class='isrc c'><small>${isrcsLinks}</small></td>`);
+                    if (isrcColumnEnabled) {
+                        $(`#${track_mbid}`)
+                            .find(`td:nth-last-child(${ISRC_COLUMN_POSITION})`)
+                            .before(`<td class='isrc c'><small>${isrcsLinks}</small></td>`);
+                    }
                 });
             };
         }

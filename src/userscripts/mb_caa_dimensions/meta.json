@@ -1,0 +1,45 @@
+{
+    "name": "MB: Display CAA image dimensions (murdos fork)",
+    "description": "Displays the dimensions and size of images in the cover art archive. Forked from the MIT-licensed userscript by Ruben Opdebeeck (ROpdebee).",
+    "version": "2026.12.25.2",
+    "author": "ROpdebee",
+    "namespace": "https://github.com/murdos/musicbrainz-userscripts",
+    "license": "MIT; https://opensource.org/licenses/MIT",
+    "downloadURL": "https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_caa_dimensions.user.js",
+    "updateURL": "https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_caa_dimensions.user.js",
+    "homepageURL": "https://github.com/murdos/musicbrainz-userscripts",
+    "supportURL": "https://github.com/murdos/musicbrainz-userscripts/issues",
+    "licenseFile": "lib/cover-art/LICENSE",
+    "runAt": "document-start",
+    "match": [
+        "*://*.musicbrainz.org/event/*",
+        "*://*.musicbrainz.org/release/*",
+        "*://*.musicbrainz.org/release-group/*",
+        "*://*.musicbrainz.org/edit/*",
+        "*://*.musicbrainz.org/*/edits*",
+        "*://*.musicbrainz.org/user/*/votes",
+        "*://*.musicbrainz.org/*/open_edits"
+    ],
+    "exclude": [
+        "*://*.musicbrainz.org/event/*/edit",
+        "*://*.musicbrainz.org/release/*/edit",
+        "*://*.musicbrainz.org/release/*/edit-relationships",
+        "*://*.musicbrainz.org/release-group/*/edit"
+    ],
+    "grant": ["none"],
+    "changelogURL": "https://github.com/ROpdebee/mb-userscripts/blob/dist/mb_caa_dimensions.changelog.md",
+    "featureHistory": [
+        {
+            "versionAdded": "2026.2.19",
+            "description": "gray out thumbnail sizes that are unavailable"
+        },
+        {
+            "versionAdded": "2024.7.25",
+            "description": "add support for new event art archive (EAA)"
+        },
+        {
+            "versionAdded": "2022.7.3",
+            "description": "PDF dimensions and page count"
+        }
+    ]
+}
