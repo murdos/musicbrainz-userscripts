@@ -55,11 +55,20 @@ function getLabels(): Label[] {
 }
 
 function getDiscs(json: AmpwallReleaseData): Disc[] {
-    const tracks: Track[] = json.track.itemListElement.map(track => ({
-        artist_credit: MBImport.makeArtistCredits([json.byArtist.name]),
-        title: track.name,
-        duration: parseDuration(track.duration),
-    }));
+    // Per-track artists are missing from the LD+JSON, so scrape them from the
+    // tracklist rows (same order as the JSON tracks).
+    const trackRows = document.querySelectorAll('div[data-testid=track-name]');
+    const tracks: Track[] = json.track.itemListElement.map((track, i) => {
+        // shortcut: multiple artists are comma-joined in the DOM, so names
+        // containing commas will split wrongly, upgrade if a real case shows up
+        const credit = trackRows[i]?.firstElementChild?.textContent?.trim();
+        const artists = credit ? credit.split(', ') : [json.byArtist.name];
+        return {
+            artist_credit: MBImport.makeArtistCredits(artists),
+            title: track.name,
+            duration: parseDuration(track.duration),
+        };
+    });
     return [
         {
             tracks,
@@ -69,10 +78,12 @@ function getDiscs(json: AmpwallReleaseData): Disc[] {
 }
 
 function getURLs(json: AmpwallReleaseData): URL[] {
+    const price = json.albumRelease[0]?.offers?.price;
+    const isFree = price !== undefined && Number.parseFloat(price) === 0;
     return [
         {
             url: json.url,
-            link_type: MBImport.URL_TYPES.purchase_for_download,
+            link_type: isFree ? MBImport.URL_TYPES.download_for_free : MBImport.URL_TYPES.purchase_for_download,
         },
     ];
 }
@@ -98,8 +109,6 @@ function retrieveReleaseInfo(): Release | undefined {
         day: releaseDate.getUTCDate(),
         country: 'XW',
         status: 'official',
-        language: 'eng',
-        script: 'Latn',
         type: getReleaseType(),
         urls: getURLs(json),
         labels: getLabels(),

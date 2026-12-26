@@ -2,8 +2,13 @@ export interface AmpwallArtist {
     name: string;
 }
 
+export interface AmpwallOffer {
+    price: string;
+}
+
 export interface AmpwallAlbumRelease {
     name: string;
+    offers?: AmpwallOffer;
 }
 
 export interface AmpwallTrack {

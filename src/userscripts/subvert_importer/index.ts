@@ -67,19 +67,13 @@ function getURLs(data: SubvertPageProps, url: string): URL[] {
     if (data.release.isDownloadAllowed) {
         urls.push({
             url,
-            link_type: MBImport.URL_TYPES.purchase_for_download,
+            link_type: data.release.priceCents > 0 ? MBImport.URL_TYPES.purchase_for_download : MBImport.URL_TYPES.download_for_free,
         });
     }
     if (data.release.isStreamingAllowed) {
         urls.push({
             url,
             link_type: MBImport.URL_TYPES.stream_for_free,
-        });
-    }
-    if (data.release.priceCents > 0) {
-        urls.push({
-            url,
-            link_type: MBImport.URL_TYPES.download_for_free,
         });
     }
     return urls;
@@ -107,8 +101,6 @@ function retrieveReleaseInfo(): Release | undefined {
         day: releaseDate.getUTCDate(),
         country: 'XW',
         status: 'official',
-        language: 'eng',
-        script: 'Latn',
         type: getReleaseType(data),
         urls: getURLs(data, window.location.href),
         labels: getLabels(data),
