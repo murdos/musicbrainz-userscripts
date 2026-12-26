@@ -1,6 +1,7 @@
 # MusicBrainz UserScripts
 
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Display shortcut for relationships on MusicBrainz](#mb_relationship_shortcuts)
+- [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Import Ampwall releases to MusicBrainz](#ampwall_importer)
 - [Import Bandcamp releases to MusicBrainz](#bandcamp_importer)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Import Beatport releases to MusicBrainz](#beatport_importer)
 - [Import Boomkat releases to Musicbrainz](#boomkat_importer)
@@ -17,6 +18,7 @@
 - [Import Naxos Music Library 3 releases to MusicBrainz](#naxos_library3_importer)
 - [Import Naxos Music Library releases to MusicBrainz](#naxos_library_importer)
 - [Import Qobuz releases to MusicBrainz](#qobuz_importer)
+- [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Import Subvert.fm releases to MusicBrainz](#subvert_importer)
 - [Import Takealot releases to MusicBrainz](#takealot_importer)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Display CAA image dimensions (murdos fork)](#mb_caa_dimensions)
 - [<img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> MB: Enhanced Cover Art Uploads (murdos fork)](#mb_enhanced_cover_art_uploads)
@@ -37,6 +39,13 @@ Display icon shortcuts for release group, release, recording and work relationsh
 
 [![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/dist/mb_relationship_shortcuts.user.js)
 [![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/mb_relationship_shortcuts.user.js)
+
+## <a name="ampwall_importer"></a> <img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Import Ampwall releases to MusicBrainz
+
+Add a button on Ampwall release pages to open MusicBrainz release editor with pre-filled data for the selected release
+
+[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/dist/ampwall_importer.user.js)
+[![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/ampwall_importer.user.js)
 
 ## <a name="bandcamp_importer"></a> Import Bandcamp releases to MusicBrainz
 
@@ -149,6 +158,13 @@ Add a button on Qobuz's album pages to open MusicBrainz release editor with pre-
 
 [![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/master/qobuz_importer.user.js)
 [![Install](assets/buttons/button-install.svg)](https://raw.github.com/murdos/musicbrainz-userscripts/master/qobuz_importer.user.js)
+
+## <a name="subvert_importer"></a> <img src="assets/icons/typescript.svg" alt="TypeScript" width="16" height="16"> Import Subvert.fm releases to MusicBrainz
+
+Add a button on Subvert.fm release pages to open MusicBrainz release editor with pre-filled data for the selected release
+
+[![Source](assets/buttons/button-source.svg)](https://github.com/murdos/musicbrainz-userscripts/blob/dist/subvert_importer.user.js)
+[![Install](assets/buttons/button-install.svg)](https://raw.githubusercontent.com/murdos/musicbrainz-userscripts/dist/subvert_importer.user.js)
 
 ## <a name="takealot_importer"></a> Import Takealot releases to MusicBrainz
 
